@@ -273,6 +273,15 @@ function DriversTab({ data }: { data: Setup }) {
   const [editing, setEditing] = useState<Driver | 'new' | null>(null);
   const [addingContractor, setAddingContractor] = useState(false);
   const [file, setFile] = useState<Driver | null>(null);
+  // Search (client request, Nov 30 2026): name or other names, Hovership code, driver code, phone, email, contractor.
+  const [q, setQ] = useState('');
+  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  const shown = words.length === 0 ? data.drivers : data.drivers.filter((d) => {
+    const text = norm([d.fullName, ...d.aliases, d.hovershipCode ?? '', ...d.usualRoutes, d.phone ?? '', (d.phone ?? '').replace(/\D/g, ''), d.email ?? '',
+      d.contractorId ? contractorName(d.contractorId) : ''].join(' '));
+    return words.every((w) => text.includes(w));
+  });
   const f = useFormat();
   const router = useRouter();
   const toast = useToast();
@@ -303,8 +312,14 @@ function DriversTab({ data }: { data: Setup }) {
     <>
       <Panel title={t('setup.tab.drivers')} id="drivers"
         aside={data.canEdit && <Button variant="primary" onClick={() => setEditing('new')}>{t('drivers.add')}</Button>}>
+        <div className="panel-body driver-search">
+          <TextField type="search" label={t('drivers.search')} placeholder={t('drivers.searchHint')} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+          <p className="muted" role="status" style={{ margin: 0, fontSize: 14 }}>
+            {words.length ? (shown.length ? t('drivers.found', { count: shown.length, total: data.drivers.length }) : t('drivers.noneFound', { q: q.trim() })) : t('drivers.total', { count: data.drivers.length })}
+          </p>
+        </div>
         <ul className="hist-cards setup-cards phone-only">
-          {data.drivers.map((d) => (
+          {shown.map((d) => (
             <li key={d.id}>
               <div className="hist-card-top">
                 <strong>{d.fullName}</strong>
@@ -341,7 +356,7 @@ function DriversTab({ data }: { data: Setup }) {
               </tr>
             </thead>
             <tbody>
-              {data.drivers.map((d) => (
+              {shown.map((d) => (
                 <tr key={d.id}>
                   <td>
                     <strong>{d.fullName}</strong>{d.hovershipCode && <span className="sub">{d.hovershipCode}</span>}

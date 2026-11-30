@@ -24,6 +24,18 @@ test.describe('drivers and rates', () => {
     await expect(page.getByRole('button', { name: 'Add rate' })).toHaveCount(0);
   });
 
+  test('the drivers tab finds a driver by name or by driver code', async ({ page }) => {
+    await signInAs(page, 'owner', '/settings/rates');
+    const search = page.getByLabel('Search drivers');
+    await search.fill('robert');
+    await expect(page.locator('.driver-search [role=status]')).toHaveText(/^1 of \d+ drivers$/);
+    await expect(page.getByRole('cell', { name: 'Robert Arteaga' }).first()).toBeVisible();
+    await search.fill('9000A');
+    await expect(page.getByRole('cell', { name: 'Robert Arteaga' }).first()).toBeVisible();
+    await search.fill('zzzz');
+    await expect(page.getByText('No driver matches “zzzz”.')).toBeVisible();
+  });
+
   test('clients tab shows each contract with the rules it runs with', async ({ page }) => {
     await signInAs(page, 'owner', '/settings/rates?tab=clients');
     const tforce = page.getByRole('region', { name: 'T-Force' });
