@@ -129,8 +129,8 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
         </Sheet>
       )}
       {logOpen && (
-        <Sheet open onClose={() => setLogOpen(false)} title={t('tab.log')}>
-          <nav className="menu-sheet" aria-label={t('tab.log')}>
+        <Sheet open onClose={() => setLogOpen(false)} title={t('tab.logTitle')}>
+          <nav className="menu-sheet" aria-label={t('tab.logTitle')}>
             <Link to="/extra-jobs" onClick={() => setLogOpen(false)}><Icon name="plus" />{t('td.logExtra')}</Link>
             <button type="button" className="pk-menu-item" onClick={openNotes}><Icon name="file" />{t('pa.file')}</button>
           </nav>
