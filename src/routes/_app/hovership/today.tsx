@@ -241,11 +241,12 @@ function HovershipTodayPage() {
         <span role="listitem" className="muted">{t('hd.people', { count: s.drivers })}</span>
         {day.canEdit && (
           <span className="send-list">
+            {day.rows.length === 0 && day.previous && day.previous.missing > 0 && <Button variant="primary" onClick={copyPrevious} className="confirm-all">{t('td.copyPrevious', { date: f.date(day.previous.date, { weekday: 'short', month: 'short', day: 'numeric' }) })}</Button>}
             {s.proposed > 0 && <Button variant="primary" onClick={confirm} className="confirm-all">{t('hd.confirmAll', { count: s.proposed })}</Button>}
             {s.proposed === 0 && s.usualConfirmed > 0 && <Button onClick={unconfirm}>{t('td.unconfirmAll', { count: s.usualConfirmed })}</Button>}
-            <Button variant={s.proposed === 0 && (!day.sent || day.sent.changed) ? 'primary' : 'secondary'} onClick={() => setSending(true)} className="confirm-all">
+            {(!(day.rows.length === 0) || day.sent) && <Button variant={s.proposed === 0 && (!day.sent || day.sent.changed) ? 'primary' : 'secondary'} onClick={() => setSending(true)} className="confirm-all">
               {t(day.sent ? 'td.resendList' : 'td.sendList')}
-            </Button>
+            </Button>}
           </span>
         )}
       </div>
@@ -258,7 +259,7 @@ function HovershipTodayPage() {
 
       <div className="today-layout">
         <div className="today-list"><Panel>
-          {day.rows.length === 0 && !draftOpen ? <div className="panel-body" style={{ paddingTop: 20, paddingBottom: 20 }}><p style={{ marginTop: 0 }}>{t(day.previous && day.previous.missing > 0 ? 'td.emptyDay' : 'hd.noPeople')}</p>{day.canEdit && day.previous && day.previous.missing > 0 && <Button variant="primary" onClick={copyPrevious}>{t('td.copyPrevious', { date: f.date(day.previous.date, { weekday: 'short', month: 'short', day: 'numeric' }) })}</Button>}</div> : (
+          {day.rows.length === 0 && !draftOpen ? <div className="panel-body" style={{ paddingTop: 20, paddingBottom: 20 }}><p style={{ marginTop: 0 }}>{t(day.previous && day.previous.missing > 0 ? 'td.emptyDay' : 'hd.noPeople')}</p></div> : (
             <>
               <div className="table-wrap desktop-only">
                 <table>

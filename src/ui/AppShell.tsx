@@ -44,9 +44,11 @@ const fixedGroups: NavGroup[] = [
   ] },
 ];
 
-const tabs: NavItem[] = [
-  { to: '/tforce/today', label: 'tab.today', icon: 'calendar' },
+// Phone tab bar: Today's drivers, the daily work, sits in the middle and stands out.
+const tabs: (NavItem & { main?: boolean })[] = [
+  { to: '/', label: 'tab.home', icon: 'home' },
   { to: '/extra-jobs', label: 'tab.extraJobs', icon: 'plus' },
+  { to: '/tforce/today', label: 'tab.today', icon: 'calendar', main: true },
   { to: '/exceptions', label: 'tab.exceptions', icon: 'diamond' },
   { to: '/week', label: 'tab.week', icon: 'chart' },
 ];
@@ -119,8 +121,8 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
       )}
       <nav className="tabbar" aria-label={t('nav.main')}>
         {tabs.map((i) => (
-          <Link key={i.to} to={i.to} activeOptions={{ exact: true, includeSearch: false }} aria-current={isActive(path, i.to) ? 'page' : undefined}>
-            <Icon name={i.icon} />{t(i.label)}
+          <Link key={i.to} to={i.to} className={i.main ? 'tab-main' : undefined} activeOptions={{ exact: true, includeSearch: false }} aria-current={isActive(path, i.to) ? 'page' : undefined}>
+            {i.main ? <span className="tab-main-icon"><Icon name={i.icon} /></span> : <Icon name={i.icon} />}{t(i.label)}
           </Link>
         ))}
       </nav>

@@ -396,11 +396,12 @@ function TodayPage() {
         <span className="muted" role="listitem">{t('td.sumPeople', { count: s.people })} · {t('td.sumRoutes', { count: s.routes })}</span>
         {day.canEdit && (
           <span className="send-list">
+            {listed.length === 0 && day.noCode.length === 0 && day.previous && day.previous.missing > 0 && <Button variant="primary" onClick={copyPrev} className="confirm-all">{t('td.copyPrevious', { date: f.date(day.previous.date, { weekday: 'short', month: 'short', day: 'numeric' }) })}</Button>}
             {s.proposed > 0 && <Button variant="primary" onClick={confirm} className="confirm-all">{t('td.confirmAll', { count: s.proposed })}</Button>}
             {s.proposed === 0 && s.usualConfirmed > 0 && <Button onClick={unconfirm}>{t('td.unconfirmAll', { count: s.usualConfirmed })}</Button>}
-            <Button variant={s.proposed === 0 && (!day.sent || day.sent.changed) ? 'primary' : 'secondary'} onClick={() => setSending(true)} className="confirm-all">
+            {(!(listed.length === 0 && day.noCode.length === 0) || day.sent) && <Button variant={s.proposed === 0 && (!day.sent || day.sent.changed) ? 'primary' : 'secondary'} onClick={() => setSending(true)} className="confirm-all">
               {t(day.sent ? 'td.resendList' : 'td.sendList')}
-            </Button>
+            </Button>}
           </span>
         )}
       </div>
@@ -413,7 +414,7 @@ function TodayPage() {
 
       <div className="today-layout">
         <div className="today-list"><Panel>
-          {listed.length === 0 && day.noCode.length === 0 && !draftOpen ? <div className="panel-body" style={{ paddingTop: 20, paddingBottom: 20 }}><p style={{ marginTop: 0 }}>{t(day.rows.length ? 'td.emptyDay' : 'td.noRoutes', { client: day.operation.name })}</p>{day.canEdit && day.previous && day.previous.missing > 0 && <Button variant="primary" onClick={copyPrev}>{t('td.copyPrevious', { date: f.date(day.previous.date, { weekday: 'short', month: 'short', day: 'numeric' }) })}</Button>}</div> : (
+          {listed.length === 0 && day.noCode.length === 0 && !draftOpen ? <div className="panel-body" style={{ paddingTop: 20, paddingBottom: 20 }}><p style={{ marginTop: 0 }}>{t(day.rows.length ? 'td.emptyDay' : 'td.noRoutes', { client: day.operation.name })}</p></div> : (
             <>
               <div className="table-wrap desktop-only">
                 <table>
