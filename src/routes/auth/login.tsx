@@ -16,7 +16,7 @@ export const Route = createFileRoute('/auth/login')({
         const cfg = oidcConfig();
         if (!cfg) return new Response(null, { status: 302, headers: { location: publicUrl('/login?error=not_configured', url.toString()) } });
         const doc = await discover(cfg);
-        const login = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), returnTo: '/' }; // always Summary after signing in (client request, Nov 24 2026)
+        const login = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), returnTo: '/', remember: url.searchParams.get('remember') === '1' }; // always Summary after signing in (client request, Nov 24 2026)
         setCookie(LOGIN_COOKIE, seal(login, 600), cookieOptions(600));
         const locale = localeFromHeader(request.headers.get('accept-language'));
         const authorize = authorizeUrl(doc.authorization_endpoint, cfg, { ...login, locale });

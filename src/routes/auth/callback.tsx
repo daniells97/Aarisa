@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { deleteCookie, getCookie, setCookie } from '@tanstack/react-start/server';
 import { db } from '~/db/client';
 import { exchangeCode, fetchUserInfo, oidcConfig, publicUrl, roleFromClaims } from '~/server/oidc';
-import { LOGIN_COOKIE, SESSION_COOKIE, SESSION_TTL, cookieOptions, seal, unseal, type LoginPayload } from '~/server/session';
+import { LOGIN_COOKIE, SESSION_COOKIE, cookieOptions, seal, sessionTtl, unseal, type LoginPayload } from '~/server/session';
 import { upsertUserFromIdentity } from '~/server/users';
 
 const fail = (url: URL, error: string) => new Response(null, { status: 302, headers: { location: publicUrl(`/login?error=${error}`, url.toString()) } });
@@ -26,7 +26,8 @@ export const Route = createFileRoute('/auth/callback')({
             sub: info.sub, name: info.name ?? info.email ?? info.sub, email: info.email ?? `${info.sub}@zitadel`, role, locale: info.locale,
           }));
           if (!user.active) return fail(url, 'inactive');
-          setCookie(SESSION_COOKIE, seal({ uid: user.id }, SESSION_TTL), cookieOptions(SESSION_TTL));
+          const ttl = sessionTtl(login.remember);
+          setCookie(SESSION_COOKIE, seal({ uid: user.id }, ttl), cookieOptions(ttl));
           return new Response(null, { status: 302, headers: { location: publicUrl(login.returnTo, url.toString()) } });
         } catch (e) {
           console.error('OIDC callback failed', e);

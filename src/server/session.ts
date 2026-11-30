@@ -35,9 +35,12 @@ export function unseal<T>(token: string | undefined, key?: string): T | null {
 export const SESSION_COOKIE = 'aarisa_session';
 export const LOGIN_COOKIE = 'aarisa_login';
 export const SESSION_TTL = 60 * 60 * 12; // 12 hours
+// "Keep me signed in on this device" (client request, Nov 30 2026). Roles and active status are still read on every request.
+export const REMEMBER_TTL = 60 * 60 * 24 * 30; // 30 days
+export const sessionTtl = (remember?: boolean) => (remember ? REMEMBER_TTL : SESSION_TTL);
 
 export interface SessionPayload { uid: string }
-export interface LoginPayload { state: string; verifier: string; nonce: string; returnTo: string }
+export interface LoginPayload { state: string; verifier: string; nonce: string; returnTo: string; remember?: boolean }
 
 export function cookieOptions(maxAge: number) {
   return { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge };

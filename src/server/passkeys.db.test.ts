@@ -68,3 +68,12 @@ describe("Today's drivers: the day's notes and loans", () => {
       expect((await dayNotesLoans(tx, owner, '2026-01-03')).loans).toEqual([]);
     }));
 });
+
+describe('"Keep me signed in on this device"', () => {
+  it('lasts 30 days instead of 12 hours', async () => {
+    const { sessionTtl } = await import('./session');
+    expect(sessionTtl(true)).toBe(30 * 24 * 3600);
+    expect(sessionTtl(false)).toBe(12 * 3600);
+    expect(sessionTtl(undefined)).toBe(12 * 3600);
+  });
+});

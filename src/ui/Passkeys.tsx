@@ -140,7 +140,7 @@ export function PasskeyMenuItem() {
 }
 
 /** Sign-in page: "Sign in with fingerprint", first when this phone has one. */
-export function PasskeySignInButton({ returnTo }: { returnTo?: string }) {
+export function PasskeySignInButton({ returnTo, remember }: { returnTo?: string; remember?: boolean }) {
   const t = useT();
   const [able, setAble] = useState(false);
   const [first, setFirst] = useState(false);
@@ -153,7 +153,7 @@ export function PasskeySignInButton({ returnTo }: { returnTo?: string }) {
     try {
       const start = JSON.parse(await passkeySignInStart());
       const answer = await startAuthentication({ optionsJSON: start });
-      const res = await passkeySignIn({ data: { response: JSON.stringify(answer) } });
+      const res = await passkeySignIn({ data: { response: JSON.stringify(answer), remember } });
       if (!res.ok) {
         if (res.code === 'passkey_unknown') store.set(ON, null);
         setError(t(`error.${res.code}` as MessageKey));

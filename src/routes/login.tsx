@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { z } from 'zod';
 import { useT, type MessageKey } from '~/i18n';
@@ -22,7 +23,12 @@ function Login() {
   const t = useT();
   const { returnTo, error } = Route.useSearch();
   const { session } = Route.useRouteContext();
-  const qs = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
+  // "Keep me signed in on this device": on by default, remembered by this browser.
+  const [remember, setRemember] = useState(true);
+  useEffect(() => { try { if (localStorage.getItem('aarisa_remember') === '0') setRemember(false); } catch { /* private mode */ } }, []);
+  const keep = (v: boolean) => { setRemember(v); try { localStorage.setItem('aarisa_remember', v ? '1' : '0'); } catch { /* private mode */ } };
+  const params = new URLSearchParams({ ...(returnTo ? { returnTo } : {}), ...(remember ? { remember: '1' } : {}) }).toString();
+  const qs = params ? `?${params}` : '';
   const errorKey = errors.find((e) => e === error);
   return (
     <div className="login">
@@ -66,8 +72,12 @@ function Login() {
           )}
           <div className="login-actions">
             <a className={buttonClass('primary', 'lg')} href={`/auth/login${qs}`}>{t('login.button')}</a>
-            <PasskeySignInButton returnTo={returnTo} />
+            <PasskeySignInButton returnTo={returnTo} remember={remember} />
           </div>
+          <label className="check-row">
+            <input type="checkbox" checked={remember} onChange={(e) => keep(e.target.checked)} />
+            <span>{t('login.remember')}<span className="muted" style={{ display: 'block', fontSize: 14 }}>{t('login.rememberHint')}</span></span>
+          </label>
           <Link to="/forgot-password" style={{ fontSize: 14 }}>{t('login.forgot')}</Link>
           <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('login.noAccount')}</p>
           {session.devLogin && (

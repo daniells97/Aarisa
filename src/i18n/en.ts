@@ -383,6 +383,8 @@ export const en = {
   "dl.resolved": "resolved",
   "td.changesMore": "See all {count} changes",
   "td.changesLess": "See less",
+  "login.remember": "Keep me signed in on this device",
+  "login.rememberHint": "30 days without signing in again. Don't check it on a shared device.",
   "error.not_found": "That record no longer exists. Reload the page.",
   "error.cannot_pause_self": "You can't pause your own access.",
   "error.cannot_demote_self": "You can't remove your own owner role.",
