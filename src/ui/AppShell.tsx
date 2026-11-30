@@ -7,6 +7,8 @@ import { BrandLogo } from './BrandLogo';
 import { Badge } from './Pill';
 import { Sheet } from './Dialog';
 import { PasskeyMenuItem, PasskeyPrompt } from './Passkeys';
+import { NotesLoansButton } from './NotesLoansButton';
+import { notesDrivers } from '~/server/ledger-fns';
 
 export interface ShellUser { name: string; role: Role }
 
@@ -46,12 +48,13 @@ const fixedGroups: NavGroup[] = [
 ];
 
 // Phone tab bar: Today's drivers, the daily work, sits in the middle and stands out.
-const tabs: (NavItem & { main?: boolean })[] = [
+// "Log" opens a choice: an extra job, or a person's notes and loans.
+const tabs: (NavItem & { main?: boolean; log?: boolean })[] = [
   { to: '/', label: 'tab.home', icon: 'home' },
-  { to: '/extra-jobs', label: 'tab.extraJobs', icon: 'plus' },
+  { to: '/extra-jobs', label: 'tab.log', icon: 'plus', log: true },
   { to: '/tforce/today', label: 'tab.today', icon: 'calendar', main: true },
   { to: '/exceptions', label: 'tab.exceptions', icon: 'diamond' },
-  { to: '/week', label: 'tab.week', icon: 'chart' },
+  { to: '/history', label: 'tab.history', icon: 'chart' },
 ];
 
 function initials(name: string) {
@@ -73,6 +76,9 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
   const groups: NavGroup[] = [{ items: [{ to: '/tforce/today', label: 'nav.todayDrivers', icon: 'calendar' }, { to: '/', label: 'nav.overview', icon: 'home' }, { to: '/history', label: 'nav.history', icon: 'chart' }] }, ...operationGroups(operations), ...fixedGroups];
   const active = (i: NavItem) => isActive(path, i.to) && (i.op ?? undefined) === (currentOp ?? undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [notesFor, setNotesFor] = useState<{ id: string; name: string }[] | null>(null);
+  const openNotes = async () => { setLogOpen(false); setNotesFor(await notesDrivers()); };
   // The same menu in the side bar (desktop) and in the phone's menu sheet (every screen, not only the tabs).
   const navList = (onGo?: () => void) => groups.map((g, gi) => {
     const items = g.items.filter((i) => !i.show || i.show(user.role));
@@ -122,8 +128,21 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
           <div className="menu-sheet"><PasskeyMenuItem /></div>
         </Sheet>
       )}
+      {logOpen && (
+        <Sheet open onClose={() => setLogOpen(false)} title={t('tab.log')}>
+          <nav className="menu-sheet" aria-label={t('tab.log')}>
+            <Link to="/extra-jobs" onClick={() => setLogOpen(false)}><Icon name="plus" />{t('td.logExtra')}</Link>
+            <button type="button" className="pk-menu-item" onClick={openNotes}><Icon name="file" />{t('pa.file')}</button>
+          </nav>
+        </Sheet>
+      )}
+      {notesFor && <NotesLoansButton drivers={notesFor} open onClose={() => setNotesFor(null)} />}
       <nav className="tabbar" aria-label={t('nav.main')}>
-        {tabs.map((i) => (
+        {tabs.map((i) => i.log ? (
+          <button key={i.to} type="button" onClick={() => setLogOpen(true)} aria-current={isActive(path, i.to) ? 'page' : undefined} aria-haspopup="dialog">
+            <Icon name={i.icon} />{t(i.label)}
+          </button>
+        ) : (
           <Link key={i.to} to={i.to} className={i.main ? 'tab-main' : undefined} activeOptions={{ exact: true, includeSearch: false }} aria-current={isActive(path, i.to) ? 'page' : undefined}>
             {i.main ? <span className="tab-main-icon"><Icon name={i.icon} /></span> : <Icon name={i.icon} />}{t(i.label)}
           </Link>

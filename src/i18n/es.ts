@@ -20,6 +20,8 @@ export const es: Record<MessageKey, string> = {
   'nav.signOut': 'Cerrar sesión',
   'nav.language': 'English',
   'tab.home': 'Inicio',
+  'tab.log': 'Registrar',
+  'tab.history': 'Historial',
   'tab.today': 'Hoy',
   'tab.extraJobs': 'Extras',
   'tab.exceptions': 'Excepciones',

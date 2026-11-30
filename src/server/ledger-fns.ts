@@ -1,12 +1,17 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { todayLA } from '~/domain/dates';
+import { driverProfiles } from './people';
 import { read, run } from './fn';
 import { addDriverNote, addLoan, deductLoan, ledgerOverview, loadDriverFile, loansForRun, removeDeduction, setNoteResolved } from './driver-ledger';
 
 const uuid = z.string().uuid();
 const runId = z.string().regex(/^[a-z0-9_]+-\d{4}-\d{2}-\d{2}$/);
 const cents = z.number().int().min(1).max(100_000_00);
+
+// Active drivers, for "Notes and loans" opened from the phone's tab bar (any screen).
+export const notesDrivers = createServerFn({ method: 'GET' })
+  .handler(() => read('payroll.view', async (tx) => (await driverProfiles(tx, todayLA())).filter((d) => d.active).map((d) => ({ id: d.id, name: d.fullName }))));
 
 export const getDriverFile = createServerFn({ method: 'GET' })
   .validator(z.object({ driverId: uuid }))

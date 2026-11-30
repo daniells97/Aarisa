@@ -18,6 +18,8 @@ export const en = {
   'nav.signOut': 'Sign out',
   'nav.language': 'Español',
   'tab.home': 'Home',
+  'tab.log': 'Log',
+  'tab.history': 'History',
   'tab.today': 'Today',
   'tab.extraJobs': 'Extra jobs',
   'tab.exceptions': 'Exceptions',
