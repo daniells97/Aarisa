@@ -10,7 +10,7 @@ test('shell shows the sidebar on desktop and the tab bar on phones', async ({ pa
     const box = await navs.getByRole('link', { name: 'Today' }).boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
   } else {
-    await expect(navs.getByRole('link', { name: 'Drivers and rates' })).toBeVisible();
+    await expect(navs.getByRole('link', { name: 'Setup' })).toBeVisible();
   }
 });
 
