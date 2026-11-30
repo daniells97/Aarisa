@@ -137,3 +137,12 @@ docker build -t aarisa-portal:$SHA -t aarisa-portal:staging .
 cd /docker/aarisa && docker compose up -d aarisa-staging          # try it on aarisa.dimetrics.com.co
 docker tag aarisa-portal:$SHA aarisa-portal:latest && docker compose up -d aarisa   # after the prod backup
 ```
+
+## Fingerprint sign-in (passkeys) — Nov 30, 2026
+
+- Handled by the portal itself (`src/server/passkeys.ts`, table `core.user_passkeys`), not by Zitadel: the shared sign-in
+  pages run under another host name behind `aarisa-auth-proxy`, so a passkey made there wouldn't match
+  auth.aarisaconsulting.com. Nothing in the shared Zitadel was changed.
+- A passkey belongs to the portal's address (`APP_BASE_URL`): production and the test copy each need their own.
+- On every fingerprint sign-in the portal asks Zitadel (service user, `GET /v2/users/{id}`) whether the person is still
+  active, and checks the portal user is active. Turning on and removing a passkey is audited.
