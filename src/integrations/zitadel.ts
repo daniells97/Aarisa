@@ -102,3 +102,9 @@ export async function zitadelUserActive(cfg: ZitadelAdminConfig, userId: string)
   const res = await call<{ user?: { state?: string } }>(cfg, 'GET', `/v2/users/${encodeURIComponent(userId)}`).catch(() => null);
   return res?.user?.state === 'USER_STATE_ACTIVE';
 }
+
+/** The name a person signs in with on the sign-in pages (not always their email). */
+export async function zitadelLoginName(cfg: ZitadelAdminConfig, userId: string) {
+  const res = await call<{ user?: { preferredLoginName?: string } }>(cfg, 'GET', `/v2/users/${encodeURIComponent(userId)}`).catch(() => null);
+  return res?.user?.preferredLoginName ?? null;
+}

@@ -6,7 +6,7 @@ import { db } from '~/db/client';
 import { read, run, type Result } from './fn';
 import { RuleError } from './errors';
 import { myPasskeys, registrationOptions, relyingParty, removePasskey, savePasskey, signInOptions, verifySignIn } from './passkeys';
-import { SESSION_COOKIE, cookieOptions, seal, sessionTtl, unseal } from './session';
+import { SESSION_COOKIE, cookieOptions, nowSec, seal, sessionTtl, unseal } from './session';
 
 // The fingerprint challenge lives five minutes in a signed cookie, for the one browser that asked for it.
 const CHALLENGE_COOKIE = 'aarisa_pk';
@@ -63,7 +63,7 @@ export const passkeySignIn = createServerFn({ method: 'POST' })
       const challenge = takeChallenge('signin');
       const user = await db().transaction((tx) => verifySignIn(tx, rp(), challenge, data.response as unknown as AuthenticationResponseJSON));
       const ttl = sessionTtl(data.remember);
-      setCookie(SESSION_COOKIE, seal({ uid: user.id }, ttl), cookieOptions(ttl));
+      setCookie(SESSION_COOKIE, seal({ uid: user.id, via: 'passkey', at: nowSec() }, ttl), cookieOptions(ttl));
       return { ok: true, value: null };
     } catch (e) {
       if (e instanceof RuleError) return { ok: false, code: e.code };

@@ -39,7 +39,14 @@ export const SESSION_TTL = 60 * 60 * 12; // 12 hours
 export const REMEMBER_TTL = 60 * 60 * 24 * 30; // 30 days
 export const sessionTtl = (remember?: boolean) => (remember ? REMEMBER_TTL : SESSION_TTL);
 
-export interface SessionPayload { uid: string }
+/**
+ * `via`: how the person signed in; `at`: when (seconds). Sign-out only visits the sign-in pages' own sign-out when
+ * they signed in there recently, so that page finds their session (fingerprint sign-in never opens one there).
+ */
+export interface SessionPayload { uid: string; via?: 'zitadel' | 'passkey' | 'dev'; at?: number }
+/** How long the sign-in pages keep a password sign-in (Aarisa's login policy: passwordCheckLifetime 10 days). */
+export const ZITADEL_SESSION_DAYS = 10;
+export const nowSec = () => Math.floor(Date.now() / 1000);
 export interface LoginPayload { state: string; verifier: string; nonce: string; returnTo: string; remember?: boolean }
 
 export function cookieOptions(maxAge: number) {

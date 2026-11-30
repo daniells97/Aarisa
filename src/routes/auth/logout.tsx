@@ -4,7 +4,8 @@ import { eq } from 'drizzle-orm';
 import { db } from '~/db/client';
 import { users } from '~/db/schema';
 import { discover, oidcConfig, publicUrl, toPublicLogin } from '~/server/oidc';
-import { SESSION_COOKIE, unseal, type SessionPayload } from '~/server/session';
+import { zitadelAdminConfig, zitadelLoginName } from '~/integrations/zitadel';
+import { SESSION_COOKIE, ZITADEL_SESSION_DAYS, nowSec, unseal, type SessionPayload } from '~/server/session';
 
 /**
  * Sign out of the portal and of the sign-in pages. The sign-in pages keep their session under Aarisa's
@@ -20,14 +21,19 @@ export const Route = createFileRoute('/auth/logout')({
         const url = new URL(request.url);
         const cfg = oidcConfig();
         let location = publicUrl('/login', url.toString());
-        if (cfg) {
+        // Only after a recent email-and-password sign-in is there a session on the sign-in pages to close; otherwise
+        // (fingerprint, or a session kept for days) their sign-out page finds no account and says so (Nov 30 2026).
+        const signedInThere = session?.via === 'zitadel' && !!session.at && nowSec() - session.at < ZITADEL_SESSION_DAYS * 86400;
+        if (cfg && signedInThere) {
           const doc = await discover(cfg).catch(() => null);
           if (doc?.end_session_endpoint) {
             const end = new URL(doc.end_session_endpoint);
             end.searchParams.set('client_id', cfg.clientId);
             end.searchParams.set('post_logout_redirect_uri', new URL('/login', cfg.redirectUri).toString());
-            const [user] = session ? await db().select({ email: users.email }).from(users).where(eq(users.id, session.uid)) : [];
-            if (user?.email) end.searchParams.set('logout_hint', user.email);
+            const [user] = session ? await db().select({ email: users.email, sub: users.zitadelSub }).from(users).where(eq(users.id, session.uid)) : [];
+            const admin = zitadelAdminConfig();
+            const hint = (admin && user ? await zitadelLoginName(admin, user.sub) : null) ?? user?.email;
+            if (hint) end.searchParams.set('logout_hint', hint);
             location = end.toString();
             try {
               const res = await fetch(end, { redirect: 'manual' });

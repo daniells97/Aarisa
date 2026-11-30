@@ -28,7 +28,7 @@ export const Route = createFileRoute('/auth/dev')({
           await audit(tx, { table: 'users', recordId: u.id, action: 'update', before: u, after, userId: u.id, source: 'portal' });
           return after!;
         });
-        setCookie(SESSION_COOKIE, seal({ uid: user.id }, SESSION_TTL), cookieOptions(SESSION_TTL));
+        setCookie(SESSION_COOKIE, seal({ uid: user.id, via: 'dev', at: Math.floor(Date.now() / 1000) }, SESSION_TTL), cookieOptions(SESSION_TTL));
         return new Response(null, { status: 302, headers: { location: publicUrl(safeReturnTo(url.searchParams.get('returnTo')), url.toString()) } });
       },
     },
