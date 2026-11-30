@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { todayLA } from '~/domain/dates';
 import { driverProfiles } from './people';
 import { read, run } from './fn';
-import { addDriverNote, addLoan, deductLoan, ledgerOverview, loadDriverFile, loansForRun, removeDeduction, setNoteResolved } from './driver-ledger';
+import { dayNotesLoans, addDriverNote, addLoan, deductLoan, ledgerOverview, loadDriverFile, loansForRun, removeDeduction, setNoteResolved } from './driver-ledger';
 
 const uuid = z.string().uuid();
 const runId = z.string().regex(/^[a-z0-9_]+-\d{4}-\d{2}-\d{2}$/);
@@ -42,3 +42,8 @@ export const undoDeduction = createServerFn({ method: 'POST' })
   .handler(({ data }) => run('payroll.approve', async (tx, actor) => { await removeDeduction(tx, actor, data); return true; }));
 
 export const getLedgerOverview = createServerFn({ method: 'GET' }).handler(() => read('payroll.view', (tx, actor) => ledgerOverview(tx, actor, todayLA())));
+
+// Today's drivers: notes and loans of that day.
+export const getDayNotesLoans = createServerFn({ method: 'GET' })
+  .validator(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
+  .handler(({ data }) => read('payroll.view', (tx, actor) => dayNotesLoans(tx, actor, data.date)));

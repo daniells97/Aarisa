@@ -10,6 +10,9 @@ import { DayTabs } from '~/ui/DayTabs';
 import { PersonActions } from '~/ui/PersonActions';
 import { NewRecord } from '~/ui/NewRecord';
 import { NotesLoansButton } from '~/ui/NotesLoansButton';
+import { DayLog } from '~/ui/DayLog';
+import { getExtraJobs } from '~/server/extra-jobs-fns';
+import { getDayNotesLoans } from '~/server/ledger-fns';
 import { useNewPerson } from '~/ui/DriverForm';
 import { RowRemove } from '~/ui/RowRemove';
 import { SendListDialog } from '~/ui/SendListDialog';
@@ -28,7 +31,10 @@ type Line = { kind: 'code'; r: Row } | { kind: 'person'; p: NoCode };
 export const Route = createFileRoute('/_app/tforce/today')({
   validateSearch: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), op: z.string().regex(/^[a-z0-9_]{1,40}$/).optional() }),
   loaderDeps: ({ search }) => ({ date: search.date ?? todayLA(), op: search.op }),
-  loader: ({ deps }) => getDay({ data: { date: deps.date, operation: deps.op } }),
+  loader: async ({ deps }) => {
+    const [day, notes] = await Promise.all([getDay({ data: { date: deps.date, operation: deps.op } }), getDayNotesLoans({ data: { date: deps.date } })]);
+    return { ...day, log: { jobs: await getExtraJobs({ data: { from: deps.date, to: deps.date, operation: day.operation.code } }), notes } };
+  },
   component: TodayPage,
 });
 
@@ -507,6 +513,7 @@ function TodayPage() {
               {unknown.map((r) => <UnknownName key={r.routeId} row={r} day={day} />)}
             </div>
           </Panel>
+          <DayLog date={day.date} log={day.log} drivers={day.options.drivers} />
           <Panel title={t('td.changesTitle')} id="changes">
             <div className="panel-body">
               {day.changes.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t('td.noChanges')}</p> : (

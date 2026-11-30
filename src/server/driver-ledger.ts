@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { adjustmentTypes, driverLoans, driverNotes, payAdjustments, payPeriods, users } from '~/db/schema';
 import { can } from '~/domain/permissions';
@@ -8,7 +8,7 @@ import { audit } from './audit';
 import { RuleError } from './errors';
 import { payeeIdOf } from './executions';
 import { assertNotLocked, getOperation } from './ops';
-import { driverProfiles } from './people';
+import { driverProfiles, payeeNameMaps } from './people';
 import { parseRunId } from './payroll';
 
 // Notes and loans on a driver. Notes: the owner and dispatchers write them; everyone reads them.
@@ -169,4 +169,23 @@ export async function ledgerByDriver(tx: Tx) {
   for (const n of await tx.select({ driverId: driverNotes.driverId }).from(driverNotes).where(isNull(driverNotes.resolvedAt))) get(n.driverId).openNotes++;
   for (const l of await loansOf(tx)) if (l.balanceCents > 0) get(l.driverId).owedCents += l.balanceCents;
   return map;
+}
+
+/**
+ * Today's drivers, under the list: the notes written and the loans or advances given on that day (Los Angeles
+ * time), any person. Same visibility as a driver's file.
+ */
+export async function dayNotesLoans(tx: Tx, actor: Actor, date: string) {
+  assertCan(actor, 'payroll.view');
+  const notes = await tx.select({ id: driverNotes.id, driverId: driverNotes.driverId, body: driverNotes.body, createdAt: driverNotes.createdAt, resolvedAt: driverNotes.resolvedAt, by: users.name })
+    .from(driverNotes).leftJoin(users, eq(users.id, driverNotes.createdBy))
+    .where(sql`(${driverNotes.createdAt} at time zone 'America/Los_Angeles')::date = ${date}::date`).orderBy(asc(driverNotes.createdAt));
+  const loans = await tx.select({ id: driverLoans.id, driverId: driverLoans.driverId, kind: driverLoans.kind, amountCents: driverLoans.amountCents, note: driverLoans.note, by: users.name })
+    .from(driverLoans).leftJoin(users, eq(users.id, driverLoans.createdBy))
+    .where(eq(driverLoans.givenOn, date)).orderBy(asc(driverLoans.createdAt));
+  const names = notes.length || loans.length ? (await payeeNameMaps(tx)).driver : new Map<string, string>();
+  return {
+    notes: notes.map((n) => ({ id: n.id, driverId: n.driverId, name: names.get(n.driverId) ?? '', body: n.body, resolved: !!n.resolvedAt, by: n.by, at: n.createdAt.toISOString() })),
+    loans: loans.map((l) => ({ id: l.id, driverId: l.driverId, name: names.get(l.driverId) ?? '', kind: l.kind as LoanKind, amountCents: l.amountCents, note: l.note, by: l.by })),
+  };
 }

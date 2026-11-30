@@ -266,6 +266,13 @@ tr.total-row td { font-weight: 600; border-top: 1px solid var(--line); }
   .today-aside-after > :first-child { order: 1; } /* Hovership: the list first, the day's changes after */
 }
 
+/* ---------- Today: extra jobs, notes and loans of the day ---------- */
+.day-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.day-log li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); font-size: 15px; }
+.day-log li:first-child { border-top: 0; padding-top: 0; }
+.day-log .sub { display: block; font-size: 13px; color: var(--ink-4); }
+.day-log .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
 /* ---------- fingerprint sign-in ---------- */
 .login-actions { display: flex; flex-direction: column; gap: 12px; }
 .pk-prompt { margin-bottom: 16px; align-items: flex-start; }
