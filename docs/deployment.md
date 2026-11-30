@@ -146,3 +146,10 @@ docker tag aarisa-portal:$SHA aarisa-portal:latest && docker compose up -d aaris
 - A passkey belongs to the portal's address (`APP_BASE_URL`): production and the test copy each need their own.
 - On every fingerprint sign-in the portal asks Zitadel (service user, `GET /v2/users/{id}`) whether the person is still
   active, and checks the portal user is active. Turning on and removing a passkey is audited.
+
+## Compression — Nov 30, 2026
+
+- Traefik middleware `aarisa-compress` (labels in `/docker/aarisa/docker-compose.yml`, only on Aarisa's routers `aarisa`
+  and `aarisa-staging`): answers go gzip/brotli. First load on a phone went from ~744 KB to ~234 KB.
+- Sign-out visits the sign-in pages' own sign-out only after an email-and-password sign-in less than 10 days old
+  (`ZITADEL_SESSION_DAYS`), with the person's Zitadel login name; fingerprint sign-in goes straight to /login.
