@@ -19,7 +19,7 @@ type Setup = Awaited<ReturnType<typeof getSetup>>;
 type Tab = 'rates' | 'drivers' | 'routes' | 'services' | 'clients';
 
 export const Route = createFileRoute('/_app/settings/rates')({
-  validateSearch: z.object({ tab: z.enum(['rates', 'drivers', 'routes', 'services', 'clients']).optional() }),
+  validateSearch: z.object({ tab: z.enum(['drivers', 'routes', 'rates', 'services', 'clients']).optional() }),
   loader: async () => ({ setup: await getSetup(), routes: await getSortCodesSetup() }),
   component: SetupPage,
 });
@@ -27,12 +27,12 @@ export const Route = createFileRoute('/_app/settings/rates')({
 function SetupPage() {
   const t = useT();
   const { setup: data, routes } = Route.useLoaderData();
-  const tab: Tab = Route.useSearch().tab ?? 'rates';
+  const tab: Tab = Route.useSearch().tab ?? 'drivers'; // the most used tab first (client request, Nov 30 2026)
   return (
     <>
       <PageHead title={t('setup.title')} lead={t('setup.lead')} />
       <nav className="tabs tabs-wrap" aria-label={t('setup.sections')}>
-        {(['rates', 'drivers', 'routes', 'services', 'clients'] as const).map((k) => (
+        {(['drivers', 'routes', 'rates', 'services', 'clients'] as const).map((k) => (
           <Link key={k} to="/settings/rates" search={{ tab: k }} aria-current={tab === k ? 'page' : undefined}>{t(`setup.tab.${k}`)}</Link>
         ))}
       </nav>
