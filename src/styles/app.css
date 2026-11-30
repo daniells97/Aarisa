@@ -264,6 +264,15 @@ tr.total-row td { font-weight: 600; border-top: 1px solid var(--line); }
   .today-aside-after > :first-child { order: 1; } /* Hovership: the list first, the day's changes after */
 }
 
+/* ---------- fingerprint sign-in ---------- */
+.login-actions { display: flex; flex-direction: column; gap: 12px; }
+.pk-prompt { margin-bottom: 16px; align-items: flex-start; }
+.pk-signin { gap: 10px; }
+.pk-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 12px; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r-md); }
+.pk-menu-item svg { width: 22px; height: 22px; }
+.pk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.pk-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+
 /* ---------- weekly check ---------- */
 .ex-list { list-style: none; margin: 0; padding: 0; }
 .ex-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line-soft); }

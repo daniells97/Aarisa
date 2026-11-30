@@ -4,6 +4,7 @@ import { useT, type MessageKey } from '~/i18n';
 import { ROLES } from '~/domain/permissions';
 import { BrandLogo, buttonClass, RoutePlate, WarningDiamond } from '~/ui';
 import { LanguageSwitch } from '~/ui/LanguageSwitch';
+import { PasskeySignInButton } from '~/ui/Passkeys';
 
 const search = z.object({ returnTo: z.string().optional(), error: z.string().optional() });
 
@@ -63,7 +64,10 @@ function Login() {
           {errorKey && (
             <p className="notice" role="alert" style={{ margin: 0 }}><WarningDiamond size={22} />{t(`login.error.${errorKey}` as MessageKey)}</p>
           )}
-          <a className={buttonClass('primary', 'lg')} href={`/auth/login${qs}`}>{t('login.button')}</a>
+          <div className="login-actions">
+            <a className={buttonClass('primary', 'lg')} href={`/auth/login${qs}`}>{t('login.button')}</a>
+            <PasskeySignInButton returnTo={returnTo} />
+          </div>
           <Link to="/forgot-password" style={{ fontSize: 14 }}>{t('login.forgot')}</Link>
           <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('login.noAccount')}</p>
           {session.devLogin && (

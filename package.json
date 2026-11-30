@@ -21,6 +21,8 @@
     "n8n:build": "node scripts/build-n8n.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "@tanstack/react-router": "^1.170.41",
     "@tanstack/react-start": "^1.168.60",
     "drizzle-orm": "^0.45.3",

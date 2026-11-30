@@ -96,3 +96,9 @@ export async function setUserRole(cfg: ZitadelAdminConfig, userId: string, role:
     }
   } else await call(cfg, 'POST', `/management/v1/users/${userId}/grants`, { projectId: cfg.projectId, roleKeys: [role] });
 }
+
+/** Whether a Zitadel user can still sign in (not deactivated, locked or deleted). Used by fingerprint sign-in. */
+export async function zitadelUserActive(cfg: ZitadelAdminConfig, userId: string) {
+  const res = await call<{ user?: { state?: string } }>(cfg, 'GET', `/v2/users/${encodeURIComponent(userId)}`).catch(() => null);
+  return res?.user?.state === 'USER_STATE_ACTIVE';
+}

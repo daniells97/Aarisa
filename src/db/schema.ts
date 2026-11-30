@@ -75,6 +75,20 @@ export const users = core.table('users', {
   createdAt: createdAt(), updatedAt: updatedAt(),
 });
 
+// Fingerprint / face sign-in (passkeys) for the portal itself, one row per device a person set up.
+// The public key only: the private key never leaves the phone. rp = the portal's own address.
+export const userPasskeys = core.table('user_passkeys', {
+  id: id('passkey_id'),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  credentialId: text('credential_id').notNull().unique(),
+  publicKey: text('public_key').notNull(), // base64url COSE key
+  counter: bigint('sign_count', { mode: 'number' }).notNull().default(0),
+  transports: text('transports').array(),
+  deviceLabel: text('device_label'),
+  createdAt: createdAt(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+}, (t) => [index('user_passkeys_user').on(t.userId)]);
+
 // Each "Confirm and send list" of a day's drivers: who sent it, when, and to how many people.
 export const dayListSends = core.table('day_list_sends', {
   id: id('day_list_send_id'),

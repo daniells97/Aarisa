@@ -6,6 +6,7 @@ import { Icon, type IconName } from './icons';
 import { BrandLogo } from './BrandLogo';
 import { Badge } from './Pill';
 import { Sheet } from './Dialog';
+import { PasskeyMenuItem, PasskeyPrompt } from './Passkeys';
 
 export interface ShellUser { name: string; role: Role }
 
@@ -112,11 +113,13 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
             </button>
           </div>
         </div>
+        <PasskeyPrompt />
         {children}
       </main>
       {menuOpen && (
         <Sheet open onClose={() => setMenuOpen(false)} title={t('nav.menu')}>
           <nav className="menu-sheet" aria-label={t('nav.main')}>{navList(() => setMenuOpen(false))}</nav>
+          <div className="menu-sheet"><PasskeyMenuItem /></div>
         </Sheet>
       )}
       <nav className="tabbar" aria-label={t('nav.main')}>
