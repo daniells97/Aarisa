@@ -383,6 +383,8 @@ export const es: Record<MessageKey, string> = {
   "dl.notesTitle": "Notas y préstamos del día",
   "dl.noNotes": "Ninguna nota ni préstamo este día.",
   "dl.resolved": "resuelta",
+  "td.changesMore": "Ver los {count} cambios",
+  "td.changesLess": "Ver menos",
   "error.not_found": "Ese registro ya no existe. Recarga la página.",
   "error.cannot_pause_self": "No puedes pausar tu propio acceso.",
   "error.cannot_demote_self": "No puedes quitarte tu propio rol de dueño.",

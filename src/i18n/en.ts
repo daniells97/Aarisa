@@ -381,6 +381,8 @@ export const en = {
   "dl.notesTitle": "Notes and loans this day",
   "dl.noNotes": "No notes or loans this day.",
   "dl.resolved": "resolved",
+  "td.changesMore": "See all {count} changes",
+  "td.changesLess": "See less",
   "error.not_found": "That record no longer exists. Reload the page.",
   "error.cannot_pause_self": "You can't pause your own access.",
   "error.cannot_demote_self": "You can't remove your own owner role.",

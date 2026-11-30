@@ -28,6 +28,8 @@ type NoCode = Day['noCode'][number];
 /** A line of the list, person first: a driver code with its person, or a person without driver code yet. */
 type Line = { kind: 'code'; r: Row } | { kind: 'person'; p: NoCode };
 
+const FEW_CHANGES = 3;
+
 export const Route = createFileRoute('/_app/tforce/today')({
   validateSearch: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), op: z.string().regex(/^[a-z0-9_]{1,40}$/).optional() }),
   loaderDeps: ({ search }) => ({ date: search.date ?? todayLA(), op: search.op }),
@@ -64,6 +66,8 @@ function TodayPage() {
   const t = useT();
   const f = useFormat();
   const day = Route.useLoaderData();
+  // The day's changes: the latest few, the rest on "See all" (client request, Nov 30 2026).
+  const [allChanges, setAllChanges] = useState(false);
   const router = useRouter();
   const toast = useToast();
   const [sending, setSending] = useState(false);
@@ -518,7 +522,7 @@ function TodayPage() {
             <div className="panel-body">
               {day.changes.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t('td.noChanges')}</p> : (
                 <ol className="change-log">
-                  {day.changes.map((c) => (
+                  {(allChanges ? day.changes : day.changes.slice(0, FEW_CHANGES)).map((c) => (
                     <li key={c.id}>
                       <span className="num muted">{new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(c.at))}</span>
                       <span>
@@ -532,6 +536,11 @@ function TodayPage() {
                     </li>
                   ))}
                 </ol>
+              )}
+              {day.changes.length > FEW_CHANGES && (
+                <Button size="sm" onClick={() => setAllChanges((v) => !v)} aria-expanded={allChanges} style={{ marginTop: 12 }}>
+                  {allChanges ? t('td.changesLess') : t('td.changesMore', { count: day.changes.length })}
+                </Button>
               )}
             </div>
           </Panel>

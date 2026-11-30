@@ -22,6 +22,8 @@ import { StatusSelect, type RowStatus } from '~/ui/StatusSelect';
 import { SortCodes } from '~/ui/SortCodes';
 import { createSortCodeFromDay } from '~/server/setup-fns';
 
+const FEW_CHANGES = 3;
+
 export const Route = createFileRoute('/_app/hovership/today')({
   validateSearch: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
   loaderDeps: ({ search }) => ({ date: search.date ?? todayLA() }),
@@ -49,6 +51,8 @@ function HovershipTodayPage() {
   const t = useT();
   const f = useFormat();
   const day = Route.useLoaderData();
+  // The day's changes: the latest few, the rest on "See all" (client request, Nov 30 2026).
+  const [allChanges, setAllChanges] = useState(false);
   const router = useRouter();
   const toast = useToast();
   const [sending, setSending] = useState(false);
@@ -329,7 +333,7 @@ function HovershipTodayPage() {
             <div className="panel-body">
               {day.changes.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t('td.noChanges')}</p> : (
                 <ol className="change-log">
-                  {day.changes.map((c) => (
+                  {(allChanges ? day.changes : day.changes.slice(0, FEW_CHANGES)).map((c) => (
                     <li key={c.id}>
                       <span className="num muted">{time(c.at)}</span>
                       <span>
@@ -339,6 +343,11 @@ function HovershipTodayPage() {
                     </li>
                   ))}
                 </ol>
+              )}
+              {day.changes.length > FEW_CHANGES && (
+                <Button size="sm" onClick={() => setAllChanges((v) => !v)} aria-expanded={allChanges} style={{ marginTop: 12 }}>
+                  {allChanges ? t('td.changesLess') : t('td.changesMore', { count: day.changes.length })}
+                </Button>
               )}
             </div>
           </Panel>
