@@ -396,7 +396,6 @@ function TodayPage() {
         <span className="muted" role="listitem">{t('td.sumPeople', { count: s.people })} · {t('td.sumRoutes', { count: s.routes })}</span>
         {day.canEdit && (
           <span className="send-list">
-            {day.previous && day.previous.missing > 0 && <Button variant={s.people === 0 ? 'primary' : 'secondary'} onClick={copyPrev}>{t('td.copyPrevious', { date: f.date(day.previous.date, { weekday: 'short', month: 'short', day: 'numeric' }) })}</Button>}
             {s.proposed > 0 && <Button variant="primary" onClick={confirm} className="confirm-all">{t('td.confirmAll', { count: s.proposed })}</Button>}
             {s.proposed === 0 && s.usualConfirmed > 0 && <Button onClick={unconfirm}>{t('td.unconfirmAll', { count: s.usualConfirmed })}</Button>}
             <Button variant={s.proposed === 0 && (!day.sent || day.sent.changed) ? 'primary' : 'secondary'} onClick={() => setSending(true)} className="confirm-all">
@@ -410,11 +409,11 @@ function TodayPage() {
             {t(day.sent.recipients ? 'td.listSent' : 'td.listSentNobody', { time: sentTime, name: day.sent.by ?? '', count: day.sent.recipients })}
             {day.sent.changed && <> <Pill tone="warn">{t('td.changedSinceSent')}</Pill></>}
           </p>
-        : day.canEdit && <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t(listed.length || day.noCode.length ? 'td.listHint' : 'td.emptyDay')}</p>}
+        : day.canEdit && (listed.length > 0 || day.noCode.length > 0) && <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('td.listHint')}{(listed.length > 0 || day.noCode.length > 0) && day.previous && day.previous.missing > 0 && <> <Button size="sm" onClick={copyPrev}>{t('td.copyMissing', { count: day.previous.missing, date: f.date(day.previous.date, { weekday: 'short', month: 'short', day: 'numeric' }) })}</Button></>}</p>}
 
       <div className="today-layout">
         <div className="today-list"><Panel>
-          {listed.length === 0 && day.noCode.length === 0 && !draftOpen ? <p className="panel-body" style={{ paddingTop: 20, margin: 0 }}>{t(day.rows.length ? 'td.emptyDay' : 'td.noRoutes', { client: day.operation.name })}</p> : (
+          {listed.length === 0 && day.noCode.length === 0 && !draftOpen ? <div className="panel-body" style={{ paddingTop: 20, paddingBottom: 20 }}><p style={{ marginTop: 0 }}>{t(day.rows.length ? 'td.emptyDay' : 'td.noRoutes', { client: day.operation.name })}</p>{day.canEdit && day.previous && day.previous.missing > 0 && <Button variant="primary" onClick={copyPrev}>{t('td.copyPrevious', { date: f.date(day.previous.date, { weekday: 'short', month: 'short', day: 'numeric' }) })}</Button>}</div> : (
             <>
               <div className="table-wrap desktop-only">
                 <table>

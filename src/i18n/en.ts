@@ -648,6 +648,7 @@ export const en = {
   "td.logExtra": "Log extra job",
   "td.confirmAll": "Confirm {count} to confirm",
   "td.copyPrevious": "Copy the list from {date}",
+  "td.copyMissing": "Bring {count} from {date}",
   "td.copiedPrevious": "{count} on the list, copied from the previous day, to confirm",
   "td.copiedNone": "Everyone from the previous day is already on the list",
   "td.emptyDay": "Nobody on this day's list yet. Add people or copy the previous day's list.",

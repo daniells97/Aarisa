@@ -650,6 +650,7 @@ export const es: Record<MessageKey, string> = {
   "td.logExtra": "Registrar trabajo extra",
   "td.confirmAll": "Confirmar {count} por confirmar",
   "td.copyPrevious": "Copiar la lista del {date}",
+  "td.copyMissing": "Traer {count} del {date}",
   "td.copiedPrevious": "{count} en la lista, copiados del día anterior, por confirmar",
   "td.copiedNone": "Todos los del día anterior ya están en la lista",
   "td.emptyDay": "Nadie en la lista de este día. Agrega personas o copia la lista del día anterior.",
