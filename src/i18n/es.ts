@@ -21,6 +21,7 @@ export const es: Record<MessageKey, string> = {
   'nav.language': 'English',
   'tab.home': 'Inicio',
   'tab.log': 'Registrar',
+  'tab.drivers': 'Conductores',
   'tab.history': 'Historial',
   'tab.today': 'Hoy',
   'tab.extraJobs': 'Extras',

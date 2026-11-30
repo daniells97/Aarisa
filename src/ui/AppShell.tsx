@@ -53,7 +53,7 @@ const tabs: (NavItem & { main?: boolean; log?: boolean })[] = [
   { to: '/', label: 'tab.home', icon: 'home' },
   { to: '/extra-jobs', label: 'tab.log', icon: 'plus', log: true },
   { to: '/tforce/today', label: 'tab.today', icon: 'calendar', main: true },
-  { to: '/exceptions', label: 'tab.exceptions', icon: 'diamond' },
+  { to: '/settings/rates', label: 'tab.drivers', icon: 'sliders' },
   { to: '/history', label: 'tab.history', icon: 'chart' },
 ];
 

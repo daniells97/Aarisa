@@ -19,6 +19,7 @@ export const en = {
   'nav.language': 'Español',
   'tab.home': 'Home',
   'tab.log': 'Log',
+  'tab.drivers': 'Drivers',
   'tab.history': 'History',
   'tab.today': 'Today',
   'tab.extraJobs': 'Extra jobs',
