@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createDriver } from './people';
 import { describe, expect, it } from 'vitest';
 import { addDays } from '~/domain/dates';
-import { actorAs, driverNamed, withRollback } from '../../tests/helpers/db';
+import { actorAs, driverNamed, usualOnDay, withRollback } from '../../tests/helpers/db';
 import { confirmUsual, loadDay, markOffToday, setAssignment, setSortCodes, undoAssignment } from './daily';
 import { confirmUsualHovership, loadHovershipDay } from './hovership-day';
 import { createExtraJob } from './extra-jobs';
@@ -37,9 +37,17 @@ describe('a whole week, end to end', () => {
       const owner = actorAs('owner');
       const out: Record<string, unknown> = {};
 
-      // 1. Every morning: confirm the usual drivers (T-Force) and the usual routes (Hovership).
+      // 1. Every morning: the usual drivers on the day and confirmed (T-Force), and the usual routes (Hovership).
+      // Some codes share a usual driver (9000D and 9000E…) and a person is on one line a day: someone else
+      // runs the code left empty, the same person all week.
+      const stand: Record<string, string> = {};
       for (let i = 0; i < 6; i++) {
         const date = addDays(WEEK, i);
+        await usualOnDay(tx, date);
+        for (const r of (await loadDay(tx, owner, date)).rows.filter((x) => !x.saved)) {
+          stand[r.code] ??= (await createDriver(tx, owner, { fullName: `Test ${r.code}`, hovershipCode: null, contractorId: null, phone: null, aliases: [], active: true, setupComplete: true }, WEEK)).id;
+          await setAssignment(tx, owner, { date, routeId: r.routeId, payee: { driverId: stand[r.code]! } });
+        }
         await confirmUsual(tx, owner, date);
         await confirmUsualHovership(tx, owner, date);
       }
@@ -116,7 +124,7 @@ describe('a whole week, end to end', () => {
       out.overview = JSON.parse(JSON.stringify(ov, (_k, v) => (typeof v === 'bigint' ? Number(v) : v)));
 
       // What the week must add up to.
-      expect(out.tforceMonday).toEqual({ rows: 19, statuses: ['confirmed'] });
+      expect(out.tforceMonday).toEqual({ rows: 19, statuses: ['confirmed', 'changed'] }); // changed: the codes someone else ran
       expect(tf).toMatchObject({ status: 'done', pieces: 4910, unknownCodes: [] });
       expect(hv).toMatchObject({ status: 'done', weeks: ['2027-03-29', '2027-04-05'], unknownCodes: [] });
       // Confirming every usual driver every day flags the days a driver code didn't run (no pieces).
@@ -139,6 +147,7 @@ describe('a whole week, end to end', () => {
   it('"didn\'t run today" keeps a driver code off that day: no exception, and confirming the usual drivers leaves it', () =>
     withRollback(async (tx) => {
       const owner = actorAs('owner');
+      await usualOnDay(tx, WEEK);
       const day = await loadDay(tx, owner, WEEK);
       const g = day.rows.find((r) => r.code === '9000G')!;
       const { previous } = await markOffToday(tx, owner, { date: WEEK, routeId: g.routeId });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actorAs, withRollback } from '../../tests/helpers/db';
+import { actorAs, usualOnDay, withRollback } from '../../tests/helpers/db';
 import { ForbiddenError } from './actor';
 import { confirmUsual, loadDay, setSortCodes } from './daily';
 import { addSortCode, loadSortCodes, setUsualSortCodes, updateSortCode } from './sort-codes';
@@ -28,6 +28,7 @@ describe('routes (sort codes) kept by the owner', () => {
       const b = setup.drivers.find((d) => d.code === '9000B')!;
       await setUsualSortCodes(tx, owner, { routeId: a.routeId, sortCodeIds: [id('211'), id('CVS007')] });
       await setUsualSortCodes(tx, owner, { routeId: b.routeId, sortCodeIds: [id('301')] });
+      await usualOnDay(tx, DATE); // the usual drivers on the day, to confirm
 
       const day = await loadDay(tx, owner, DATE);
       expect(day.rows.find((r) => r.code === '9000A')).toMatchObject({ sortCodesSuggested: true, sortCodes: [{ code: '211' }, { code: 'CVS007' }] });

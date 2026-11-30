@@ -1,11 +1,11 @@
-import { expect, signInAs, test } from './fixtures';
+import { copyPreviousList, expect, signInAs, test } from './fixtures';
 
 // What changed for the first trial week (Nov 2026): notes and loans for anyone from the top of Daily
 // operations, back from an extra job, History in Excel with extra jobs, loans and notes, and the phone menu.
 
 test('Notes and loans at the top opens anyone’s file, even with no route that day', async ({ page }) => {
   await signInAs(page, 'dispatcher', '/hovership/today?date=2026-06-18');
-  await page.getByRole('button', { name: 'Notes and loans', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Notes and loans', exact: true }).click();
   const picker = page.getByRole('dialog').getByRole('combobox');
   await expect(picker).toBeFocused();
   await picker.fill('robert');
@@ -56,12 +56,13 @@ test('the signed-in person and Sign out are at the top', async ({ page }) => {
 test("the × on a line takes it off the day's list, and Undo puts it back", async ({ page, isMobile }) => {
   test.skip(isMobile, 'one device is enough; it writes data');
   await signInAs(page, 'dispatcher', '/tforce/today?date=2027-05-10');
+  await copyPreviousList(page);
   const lines = page.locator('.today-list tbody tr');
   const before = await lines.count();
   const x = page.getByRole('button', { name: /^Take .+ off today's list$/ }).locator('visible=true').first();
   const who = (await x.getAttribute('aria-label'))!.replace(/^Take | off today's list$/g, '');
   await x.click();
-  await expect(page.locator('.toasts')).toContainText(`${who} is off today's list.`);
+  await expect(page.locator('.toasts')).toContainText(`${who} is off this day's list.`);
   await expect(lines).toHaveCount(before - 1);
   await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.toasts')).toContainText('Change undone.');
@@ -74,14 +75,19 @@ test('person first: Driver, Driver code, Route; Confirm and Send list are separa
   const n = Date.now();
   const date = `2029-${String((n % 12) + 1).padStart(2, '0')}-${String((Math.floor(n / 12) % 28) + 1).padStart(2, '0')}`;
   await signInAs(page, 'dispatcher', `/tforce/today?date=${date}`);
-  await expect(page.locator('thead th').first()).toHaveText('Driver');
-  await expect(page.locator('thead th').nth(1)).toHaveText('Driver code');
-  // Confirming and sending are two buttons: confirm the usual drivers, then send the list whenever.
-  await page.getByRole('button', { name: /^Confirm \d+ usual drivers$/ }).click();
+  // The day starts empty: copy the previous day's list, confirm it, then send the list whenever.
+  await expect(page.getByRole('button', { name: 'Send list' })).toHaveCount(0); // nothing to send yet
+  await copyPreviousList(page);
+  await expect(page.locator('thead th').first()).toHaveText(/^Driver\b(?! code)/); // sortable: an arrow follows
+  await expect(page.locator('thead th').nth(1)).toHaveText(/^Driver code/);
+  await page.getByRole('button', { name: /^Confirm \d+ to confirm$/ }).click();
   await expect(page.locator('.toasts')).toContainText('confirmed');
+  // Send list asks first: here nobody is set to get it, so it says so and can't send.
   await page.getByRole('button', { name: 'Send list' }).click();
-  await expect(page.locator('.toasts')).toContainText('List not sent: nobody is set to get it.');
-  await expect(page.getByRole('button', { name: 'Send list again' })).toBeVisible();
+  const send = page.getByRole('dialog', { name: "Send the day's list" });
+  await expect(send).toContainText('Nobody is set to get it yet.');
+  await expect(send.getByRole('button', { name: /^Send to/ })).toBeDisabled();
+  await send.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Add record' }).first().click();
   const who = page.locator('tr.new-record').getByRole('combobox').first();
   await who.click();

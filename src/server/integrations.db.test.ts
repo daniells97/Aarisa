@@ -39,7 +39,7 @@ describe('integration API (server)', () => {
       const day = await loadDay(tx, actorAs('owner'), '2026-09-03');
       expect(day.rows.find((r) => r.code === '9000E')).toMatchObject({ status: 'changed', source: 'whatsapp', today: { name: 'Norwin Saloman' } });
       expect(day.rows.find((r) => r.code === '9000Z')).toMatchObject({ status: 'no_driver', rawName: 'the new guy from Puma' });
-      expect(day.rows.find((r) => r.code === '9000A')!.status).toBe('proposed'); // below 0.85: not applied
+      expect(day.rows.find((r) => r.code === '9000A')).toMatchObject({ status: 'no_driver', saved: false }); // below 0.85: not applied (still not on the day)
       const [s] = await tx.select().from(aiSuggestions).where(eq(aiSuggestions.id, res.suggestionId));
       expect(s).toMatchObject({ kind: 'daily_changes', status: 'partially_applied', inputText: 'E is Norwin today. Z the new guy from Puma', model: 'test-model' });
     }));

@@ -4,7 +4,7 @@ test.describe('drivers and rates', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop screen');
 
   test('owner sees Hovership rates with margins and can open add rate', async ({ page }) => {
-    await signInAs(page, 'owner', '/settings/rates');
+    await signInAs(page, 'owner', '/settings/rates?tab=rates');
     const row = page.getByRole('row').filter({ hasText: 'Tier 2' }).first();
     await expect(row).toContainText('$3.00');
     await expect(row).toContainText('$2.50');
@@ -16,7 +16,7 @@ test.describe('drivers and rates', () => {
   });
 
   test('dispatcher sees driver pay but no client rates or margins', async ({ page }) => {
-    await signInAs(page, 'dispatcher', '/settings/rates');
+    await signInAs(page, 'dispatcher', '/settings/rates?tab=rates');
     await expect(page.getByText('Client rates and margins are hidden for your role.')).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Client pays' })).toHaveCount(0);
     await expect(page.getByRole('row').filter({ hasText: 'Tier 2' }).first()).toContainText('$2.50');

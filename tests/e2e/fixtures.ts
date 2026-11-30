@@ -20,3 +20,13 @@ export async function signInAs(page: Page, role: Role, returnTo = '/', lang: 'en
 }
 
 export { expect };
+
+/** A day starts empty (Nov 2026): copies the previous day's list, to confirm, unless this day already has it. */
+export async function copyPreviousList(page: Page) {
+  const copy = page.getByRole('button', { name: /^Copy the list from / });
+  if (await copy.isVisible()) {
+    await copy.click();
+    await expect(page.locator('.toasts')).toContainText('copied from the previous day');
+    await expect(copy).toHaveCount(0); // the list is back with the copied lines
+  }
+}

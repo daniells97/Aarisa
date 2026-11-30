@@ -6,9 +6,18 @@ test('shell shows the sidebar on desktop and the tab bar on phones', async ({ pa
   await expect(page.getByRole('heading', { name: 'Components', level: 1 })).toBeVisible();
   const navs = page.getByRole('navigation', { name: 'Main' });
   if (isMobile) {
-    await expect(navs.getByRole('link', { name: 'Extra jobs' })).toBeVisible();
-    const box = await navs.getByRole('link', { name: 'Today' }).boundingBox();
+    // Home, Extras (extra jobs, notes and loans), Today in the middle, History, Setup.
+    const bar = page.locator('nav.tabbar');
+    await expect(bar.getByRole('button', { name: 'Extras' })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'History' })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Setup' })).toBeVisible();
+    const box = await bar.getByRole('link', { name: 'Today' }).boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
+    await bar.getByRole('button', { name: 'Extras' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Extras, notes and loans' });
+    await expect(sheet.getByRole('link', { name: 'Extra jobs' })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Notes and loans' }).click();
+    await expect(page.getByRole('dialog', { name: 'Notes and loans' }).getByRole('combobox')).toBeVisible();
   } else {
     await expect(navs.getByRole('link', { name: 'Setup' })).toBeVisible();
   }

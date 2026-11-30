@@ -105,12 +105,11 @@ export async function loadDay(tx: Tx, actor: Actor, date: string, operation?: st
 
   // Today's change log: audit entries for this day's executions, newest first. Executions kept the ids of
   // the daily assignments they replaced, so older entries (logged as daily_assignments) still show.
-  // Plus people on the day without a driver code, including those taken off it since (their row is gone,
-  // their history isn't): found by the day and contract written in their audit entries.
+  // Plus lines taken off the day since (a person without driver code, or a code taken off with the × or Undo):
+  // their row is gone, their history isn't. Found by the day and contract written in their audit entries.
   const loose = (await tx.selectDistinct({ id: auditLog.recordId }).from(auditLog).where(and(eq(auditLog.tableName, 'route_executions'),
     sql`coalesce(${auditLog.after}->>'date', ${auditLog.before}->>'date') = ${date}`,
-    sql`coalesce(${auditLog.after}->>'operationId', ${auditLog.before}->>'operationId') = ${op.id}`,
-    sql`coalesce(${auditLog.after}->>'routeId', ${auditLog.before}->>'routeId') is null`))).map((x) => x.id);
+    sql`coalesce(${auditLog.after}->>'operationId', ${auditLog.before}->>'operationId') = ${op.id}`))).map((x) => x.id);
   const ids = [...new Set([...assignments.map((a) => a.id), ...loose])];
   const log = ids.length ? await tx.select({ log: auditLog, user: users.name }).from(auditLog).leftJoin(users, eq(users.id, auditLog.userId))
     .where(and(inArray(auditLog.tableName, ['route_executions', 'daily_assignments', 'execution_sort_codes']), inArray(auditLog.recordId, ids))).orderBy(desc(auditLog.at)).limit(50) : [];
@@ -129,11 +128,13 @@ export async function loadDay(tx: Tx, actor: Actor, date: string, operation?: st
     && !(l.tableName === 'execution_sort_codes' && l.action === 'insert'));
   const changes = shown.map(({ log: l, user }) => {
     const af = (l.after ?? {}) as Logged & { sortCodeIds?: string[] };
-    const base = { id: l.id, at: l.at.toISOString(), route: routeOf.get(l.recordId) ?? '', action: l.action, source: l.source, user: user ?? null };
+    // A line taken off the day has no row any more: its code comes from the logged entry.
+    const loggedRoute = ((l.before ?? l.after) as { routeId?: string | null } | null)?.routeId;
+    const base = { id: l.id, at: l.at.toISOString(), route: routeOf.get(l.recordId) ?? routeRows.find((r) => r.id === loggedRoute)?.code ?? '', action: l.action, source: l.source, user: user ?? null };
     // A change of the routes (sort codes) a driver ran, not of who drove.
     if (l.tableName === 'execution_sort_codes') return { ...base, from: null, to: null, sortCodes: (af.sortCodeIds ?? []).map((x) => sortCodeName.get(x) ?? '?'), off: false, left: false };
-    // Someone without driver code put on the day's list, or taken off it.
-    if (!base.route && l.action === 'delete') return { ...base, from: l.before ? nameOf(l.before as Logged) : null, to: null, sortCodes: null, off: false, left: true };
+    // Someone taken off the day's list (with or without driver code).
+    if (l.action === 'delete') return { ...base, from: l.before ? nameOf(l.before as Logged) : null, to: null, sortCodes: null, off: false, left: true };
     return { ...base, from: l.before ? nameOf(l.before as Logged) : null, to: nameOf(af) ?? af.rawName ?? null, sortCodes: null, off: (af as { status?: string }).status === 'off', left: false };
   });
 

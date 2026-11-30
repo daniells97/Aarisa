@@ -1,4 +1,4 @@
-import { expect, signInAs, test } from './fixtures';
+import { copyPreviousList, expect, signInAs, test } from './fixtures';
 
 test("June 18 shows the sample list and the unknown name on 9000Z", async ({ page }) => {
   await signInAs(page, 'dispatcher', '/tforce/today?date=2026-06-18');
@@ -10,6 +10,7 @@ test("June 18 shows the sample list and the unknown name on 9000Z", async ({ pag
 
 test('a dispatcher types a name to change a route, sees the toast and undoes it', async ({ page }) => {
   await signInAs(page, 'dispatcher', '/tforce/today?date=2027-01-04');
+  await copyPreviousList(page);
   const picker = page.getByRole('combobox', { name: /Person for 9000A on/ }).locator('visible=true');
   const before = await picker.getAttribute('placeholder');
   await picker.click();
@@ -25,6 +26,7 @@ test('a name that is not on the list opens the driver form (same as Drivers and 
   test.skip(isMobile, 'one device is enough; it writes data');
   const name = `E2E Driver ${Date.now()}`;
   await signInAs(page, 'dispatcher', '/tforce/today?date=2027-01-05');
+  await copyPreviousList(page);
   const picker = page.getByRole('combobox', { name: /Person for 9000B on/ }).locator('visible=true');
   await picker.click();
   await picker.fill(name);
@@ -82,6 +84,6 @@ test("each person's notes and loans, and an extra job for them, open from the da
 test('Hovership tab shows each person with a status, like T-Force', async ({ page }) => {
   await signInAs(page, 'viewer', '/hovership/today?date=2026-06-18');
   await expect(page.getByRole('tab', { name: 'Hovership' }).or(page.getByRole('link', { name: 'Hovership', exact: true })).first()).toBeVisible();
-  await expect(page.getByText('No usual routes', { exact: true }).locator('visible=true').first()).toBeVisible();
+  await expect(page.getByText('Confirmed', { exact: true }).locator('visible=true').first()).toBeVisible();
   await expect(page.getByRole('link', { name: /^Log an extra job for/ })).toHaveCount(0);
 });

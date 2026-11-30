@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { dayListSends, routeExecutions, routes, sortCodes, users } from '~/db/schema';
 import type { Mail } from '~/integrations/mail';
-import { actorAs, driverNamed, withRollback } from '../../tests/helpers/db';
+import { actorAs, driverNamed, usualOnDay, withRollback } from '../../tests/helpers/db';
 import { setPersonStatus, setRouteStatus, addPersonToday, confirmUsual, loadDay, moveToCode, removePersonToday, sendDayList, setAssignment, setPersonSortCodes, setSortCodes } from './daily';
 import { createDriver } from './people';
 import { loadHistory } from './history';
@@ -12,7 +12,7 @@ vi.mock('~/integrations/mail', () => ({ sendMail: vi.fn(async (m: Mail) => { sen
 
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 const route = async (tx: Tx, code: string) => (await tx.select().from(routes).where(eq(routes.code, code)))[0]!;
-const date = '2026-09-03'; // a day with no list yet: every code starts on its usual driver, proposed
+const date = '2026-09-03'; // a day with no list yet: it starts empty (usualOnDay puts the usual drivers on it)
 const d = actorAs('dispatcher');
 const base = { hovershipCode: null, contractorId: null, phone: null, aliases: [], active: true, setupComplete: true };
 
@@ -29,6 +29,7 @@ describe('daily list, person first', () => {
 
   it('a person can be on the list without a driver code, with routes, and is never added twice', () => withRollback(async (tx) => {
     await tx.update(routes).set({ active: true }); // independent of what the test environment left off the list
+    await usualOnDay(tx, date);
     const p = await createDriver(tx, d, { ...base, fullName: 'Test No Code' }, date);
     const id = await addPersonToday(tx, d, { date, driverId: p.id });
     const [sc] = await tx.select().from(sortCodes).limit(1);
@@ -65,17 +66,18 @@ describe('daily list, person first', () => {
 
   it('changing a code swaps the two people; a typed new code is created', () => withRollback(async (tx) => {
     await tx.update(routes).set({ active: true }); // independent of what the test environment left off the list
-    const e = await route(tx, '9000E');
+    await usualOnDay(tx, date);
+    const e = await route(tx, '9000G'); // its own usual driver (9000E shares 9000D's)
     const robert = await driverNamed(tx, 'Robert Arteaga');
     const a = (await tx.select().from(routes).where(eq(routes.usualDriverId, robert.id)))[0]!;
     await moveToCode(tx, d, { date, from: { routeId: a.id }, to: { routeId: e.id }, swap: true });
     let day = await loadDay(tx, d, date);
-    expect(day.rows.find((r) => r.code === '9000E')!.today.driverId).toBe(robert.id);
+    expect(day.rows.find((r) => r.code === '9000G')!.today.driverId).toBe(robert.id);
     expect(day.rows.find((r) => r.code === a.code)!.today.driverId).toBe(e.usualDriverId);
     await moveToCode(tx, d, { date, from: { routeId: e.id }, to: { newCode: ' 9100x ' } });
     day = await loadDay(tx, d, date);
     expect(day.rows.find((r) => r.code === '9100X')).toMatchObject({ today: { driverId: robert.id } });
-    expect(day.rows.find((r) => r.code === '9000E')).toMatchObject({ status: 'no_driver' });
+    expect(day.rows.find((r) => r.code === '9000G')).toMatchObject({ status: 'no_driver' });
   }));
 
   it('"Send list" emails the list as it is (it confirms nothing); confirming is its own step', () => withRollback(async (tx) => {
@@ -122,6 +124,7 @@ describe('daily list, person first', () => {
 
   it('one driver on two driver codes the same day is refused (the screen moves them instead)', () => withRollback(async (tx) => {
     await tx.update(routes).set({ active: true });
+    await usualOnDay(tx, date);
     const e = await route(tx, '9000E');
     const robert = await driverNamed(tx, 'Robert Arteaga');
     await expect(setAssignment(tx, d, { date, routeId: e.id, payee: { driverId: robert.id } })).rejects.toMatchObject({ code: 'already_on_list' });

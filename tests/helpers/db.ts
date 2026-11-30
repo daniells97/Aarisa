@@ -115,3 +115,19 @@ export async function contractorNamed(tx: Tx, name: string) {
   const { contractorProfiles } = await import('~/server/people');
   return (await contractorProfiles(tx)).find((c) => c.name === name)!;
 }
+
+/**
+ * A day starts empty (client request, Nov 28 2026): puts each driver code's usual person on the day, to confirm,
+ * one line per person, as someone would by hand. For tests written around "the usual drivers on the list".
+ */
+export async function usualOnDay(tx: Tx, date: string, operation?: string) {
+  const { loadDay, setRouteStatus } = await import('~/server/daily');
+  const d = actorAs('dispatcher');
+  const seen = new Set<string>();
+  for (const r of (await loadDay(tx, d, date, operation)).rows) {
+    const who = r.usual.driverId ?? r.usual.contractorId;
+    if (!who || seen.has(who) || r.saved) continue;
+    seen.add(who);
+    await setRouteStatus(tx, d, { date, routeId: r.routeId, status: 'proposed' });
+  }
+}

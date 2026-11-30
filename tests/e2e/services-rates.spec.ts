@@ -26,7 +26,7 @@ test.describe('services and rates', () => {
   });
 
   test('changing a rate opens with the current amounts and explains the start date', async ({ page }) => {
-    await signInAs(page, 'owner', '/settings/rates');
+    await signInAs(page, 'owner', '/settings/rates?tab=rates');
     await page.getByRole('button', { name: /Change rate for .*Tier 2/ }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByLabel('Client pays')).toHaveValue('3.00');

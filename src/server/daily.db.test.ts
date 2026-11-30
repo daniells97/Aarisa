@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { auditLog, operations, payPeriods, payrollRuns, routeExecutions, routes, sortCodes } from '~/db/schema';
-import { actorAs, withRollback, activeTforceRouteCount, driverNamed, contractorNamed } from '../../tests/helpers/db';
+import { actorAs, withRollback, activeTforceRouteCount, driverNamed, contractorNamed, usualOnDay } from '../../tests/helpers/db';
 import { ForbiddenError } from './actor';
 import { createDriver } from './people';
-import { addDriverForRoute, confirmUsual, loadDay, setAssignment, setSortCodes, unconfirmUsual, undoAssignment } from './daily';
+import { addDriverForRoute, copyPreviousDay, confirmUsual, loadDay, setAssignment, setSortCodes, unconfirmUsual, undoAssignment } from './daily';
 
 // Uses the seeded T-Force routes (pnpm db:seed). June 18 has the sample list; Sept 3 has none.
 const route = async (tx: Parameters<Parameters<typeof withRollback>[0]>[0], code: string) =>
@@ -24,8 +24,9 @@ describe("today's drivers (server)", () => {
     withRollback(async (tx) => {
       const d = actorAs('dispatcher');
       const date = '2026-09-03';
+      await usualOnDay(tx, date);
       const confirmed = await confirmUsual(tx, d, date);
-      const e = await route(tx, '9000E');
+      const e = await route(tx, '9000G'); // its own usual driver (9000E shares 9000D's)
       // Someone not on the list yet (a person on another code would be moved instead: one line per person).
       const robert = await createDriver(tx, d, { fullName: 'Test Change', hovershipCode: null, contractorId: null, phone: null, aliases: [], active: true, setupComplete: true }, date);
       await setAssignment(tx, d, { date, routeId: e.id, payee: { driverId: robert.id } });
@@ -39,15 +40,19 @@ describe("today's drivers (server)", () => {
       const after = await loadDay(tx, d, date);
       expect(after.summary.usualConfirmed).toBe(0);
       expect(after.summary.proposed + after.summary.contractor).toBe(confirmed - 1); // contractor routes count on their own
-      expect(after.rows.find((r) => r.code === '9000E')).toMatchObject({ status: 'changed' }); // the change stays
+      expect(after.rows.find((r) => r.code === '9000G')).toMatchObject({ status: 'changed' }); // the change stays
       await expect(unconfirmUsual(tx, actorAs('viewer'), date)).rejects.toBeInstanceOf(ForbiddenError);
     }));
 
-  it('a day without a list proposes each usual driver; "all good" confirms them', () =>
+  it('a day nobody filled starts empty; "Copy the list" brings the previous day\'s, to confirm; "all good" confirms them', () =>
     withRollback(async (tx) => {
       const d = actorAs('dispatcher');
+      const empty = await loadDay(tx, d, '2026-09-03');
+      expect(empty.rows.length).toBe(await activeTforceRouteCount(tx));
+      expect(empty.rows.filter((r) => r.saved)).toHaveLength(0);
+      expect(empty.previous?.missing).toBeGreaterThan(0);
+      expect(await copyPreviousDay(tx, d, '2026-09-03')).toBeGreaterThan(0);
       const day = await loadDay(tx, d, '2026-09-03');
-      expect(day.rows.length).toBe(await activeTforceRouteCount(tx));
       expect(day.summary.proposed).toBeGreaterThan(0);
       const n = await confirmUsual(tx, d, '2026-09-03');
       expect(n).toBe(day.rows.filter((r) => r.status === 'proposed').length);
@@ -64,10 +69,12 @@ describe("today's drivers (server)", () => {
       expect(row).toMatchObject({ status: 'changed', today: { name: 'Norwin Saloman' } });
       await undoAssignment(tx, d, { date: '2026-09-03', routeId: e.id, previous: res.previous });
       row = (await loadDay(tx, d, '2026-09-03')).rows.find((r) => r.code === '9000E')!;
-      expect(row.status).toBe('proposed');
+      expect(row).toMatchObject({ status: 'no_driver', saved: false }); // nobody was on it before: off the day's list again
       const trail = await tx.select().from(auditLog).where(and(eq(auditLog.tableName, 'route_executions'), eq(auditLog.recordId, res.assignmentId)));
-      expect(trail.map((t) => t.action).sort()).toEqual(['insert', 'undo']);
-      expect((await loadDay(tx, d, '2026-09-03')).changes.filter((c) => c.route === '9000E')).toHaveLength(2);
+      expect(trail.map((t) => t.action).sort()).toEqual(['delete', 'insert']); // the line is gone again, audited
+      const changes = (await loadDay(tx, d, '2026-09-03')).changes;
+      // The day's changes keep both: Norwin put on 9000E, then off the list again.
+      expect(changes.filter((c) => c.route === '9000E').map((c) => c.left)).toEqual([true, false]);
     }));
 
   it('finance and viewers cannot change the list (rule 9)', () =>
