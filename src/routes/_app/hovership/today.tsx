@@ -240,7 +240,7 @@ function HovershipTodayPage() {
             </div>
           </div>
         } />
-      <DayTabs current="hovership" date={day.date} />
+      <DayTabs current={day.operation.code} date={day.date} />
       {!day.canEdit && <p className="notice notice-info" style={{ margin: 0 }}>{t('td.readOnly')}</p>}
 
       <div className="row" role="list" aria-label={t('td.status')}>

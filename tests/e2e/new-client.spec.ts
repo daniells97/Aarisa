@@ -30,5 +30,14 @@ test.describe('new client', () => {
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Daily operations' }).last().click();
     await expect(page).toHaveURL(/op=e2e_parcel/);
     await expect(page.getByText("E2E Parcel's report next Monday")).toBeVisible();
+
+    // Its own tab next to T-Force and Hovership on the daily screen (client report, Dec 3 2026).
+    const tabs = page.getByRole('navigation', { name: 'Contracts' });
+    await expect(tabs.getByRole('link', { name: 'E2E Parcel' })).toHaveAttribute('aria-current', 'page');
+    await expect(tabs.getByRole('link', { name: 'T-Force' })).not.toHaveAttribute('aria-current', 'page');
+    await tabs.getByRole('link', { name: 'T-Force' }).click();
+    await expect(page).toHaveURL(/\/tforce\/today\?date=[\d-]+$/);
+    await page.getByRole('navigation', { name: 'Contracts' }).getByRole('link', { name: 'E2E Parcel' }).click();
+    await expect(page).toHaveURL(/op=e2e_parcel/);
   });
 });

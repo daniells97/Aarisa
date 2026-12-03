@@ -387,12 +387,12 @@ function TodayPage() {
             </div>
             <div className="today-buttons">
               {day.canEdit && <Button onClick={() => setAdding(true)}><Icon name="plus" width={18} height={18} />{t('td.addRecord')}</Button>}
-              {day.canLogExtra && <Link to="/extra-jobs/new" search={{ date: day.date, from: 'today' }} className={buttonClass()}>{t('td.logExtra')}</Link>}
+              {day.canLogExtra && <Link to="/extra-jobs/new" search={{ date: day.date, from: 'today', op: day.operation.isDefault ? undefined : day.operation.code }} className={buttonClass()}>{t('td.logExtra')}</Link>}
               <NotesLoansButton drivers={day.options.drivers} />
             </div>
           </div>
         } />
-      {day.operation.isDefault && <DayTabs current="tforce" date={day.date} />}
+      <DayTabs current={day.operation.code} date={day.date} />
       {!day.canEdit && <p className="notice notice-info" style={{ margin: 0 }}>{t('td.readOnly')}</p>}
 
       <div className="row" role="list" aria-label={t('td.status')}>
