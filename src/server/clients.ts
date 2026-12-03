@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { clientContacts, clients, operations, reportLayoutColumns, reportLayouts, revenueTypes, serviceTiers, serviceTypes } from '~/db/schema';
+import { clientContacts, clients, operations, rates, reportLayoutColumns, reportLayouts, revenueTypes, serviceTiers, serviceTypes } from '~/db/schema';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
 import { audit, type AuditEntry } from './audit';
@@ -22,6 +22,17 @@ export async function loadClients(tx: Tx, actor: Actor) {
   const services = await tx.select().from(serviceTypes).where(eq(serviceTypes.fromReport, true));
   const tiers = services.length ? await tx.select().from(serviceTiers).where(inArray(serviceTiers.serviceTypeId, services.map((x) => x.id))) : [];
   const revenue = await tx.select().from(revenueTypes);
+  // What a new client still needs before its payroll works (Dec 3 2026): services, the drivers' rates, its report layout.
+  const allServices = await tx.select({ id: serviceTypes.id, operationId: serviceTypes.operationId, active: serviceTypes.active }).from(serviceTypes);
+  const payRates = await tx.select({ serviceTypeId: rates.serviceTypeId }).from(rates).where(eq(rates.side, 'payee'));
+  const pendingOf = (opId: string, hasLayout: boolean) => {
+    const svc = allServices.filter((x) => x.operationId === opId && x.active);
+    const missing: ('services' | 'rates' | 'layout')[] = [];
+    if (!svc.length) missing.push('services');
+    else if (!payRates.some((r) => svc.some((x) => x.id === r.serviceTypeId))) missing.push('rates');
+    if (!hasLayout) missing.push('layout');
+    return missing;
+  };
   return {
     canEdit: can(actor.role, 'setup.edit'),
     clients: rows.map((c) => ({
@@ -40,6 +51,7 @@ export async function loadClients(tx: Tx, actor: Actor) {
           revenueName: revenue.find((x) => x.id === col.revenueTypeId)?.name ?? null,
         })),
         services: services.filter((x) => x.operationId === o.id).map((x) => ({ id: x.id, name: x.name, unit: x.unit })),
+        pending: o.active ? pendingOf(o.id, layouts.some((l) => l.operationId === o.id)) : [],
       })),
     })),
   };

@@ -126,7 +126,7 @@ function WeeklyCheck() {
             {open.length === 0 ? <p className="panel-body muted" style={{ margin: 0 }}>{t('wk.noExceptions')}</p> : (
               <><NoPiecesBulk week={week} /><ul className="ex-list">{open.map((e) => <ExceptionCard key={e.id} ex={e} week={week} />)}</ul></>
             )}
-            {open.some((e) => e.type === 'low_pieces' || e.type === 'no_pieces') && <p className="panel-body muted" style={{ margin: 0, paddingTop: 12, fontSize: 13.5 }}>{t('wk.askHint')}</p>}
+            {open.some((e) => e.type === 'low_pieces' || e.type === 'no_pieces') && <p className="panel-body muted" style={{ margin: 0, paddingTop: 12, fontSize: 13.5 }}>{t('wk.askHint', { client: week.operation.name })}</p>}
             <ResolvedList items={week.exceptions.filter((e) => e.status === 'resolved')} />
           </Panel>
         </div>

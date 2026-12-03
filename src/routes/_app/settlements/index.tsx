@@ -69,7 +69,8 @@ function Ledger({ data, selected, client }: { data: Data; selected?: string; cli
     if (l.paidOn) return t('st.paidOn', { date: f.date(l.paidOn, { month: 'short', day: 'numeric' }) });
     if (!l.expectedDate) return '–';
     const d = f.date(l.expectedDate, { month: 'short', day: 'numeric' });
-    return l.operation === 'tforce' && l.kind === 'weekly_statement' ? t('st.netTerms', { date: d }) : t('st.about', { date: d });
+    // Each client's own payment terms (T-Force net 30, METRICS whatever was set for it).
+    return l.kind === 'weekly_statement' && l.termsDays != null ? t('st.netTerms', { date: d, days: l.termsDays }) : t('st.about', { date: d });
   };
   return (
     <Panel title={t('st.ledger')} id="ledger" aside={!selected && <span className="muted" style={{ fontSize: 13.5 }}>{t('st.pickLine')}</span>}>

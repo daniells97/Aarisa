@@ -78,7 +78,7 @@ function RunPage() {
       {frozen && run.liveDiffersCents !== 0 && (
         <p className="notice" role="alert" style={{ margin: 0 }}><WarningDiamond size={22} />{t('pay.liveDiffers', { amount: f.money(run.liveDiffersCents) })}</p>
       )}
-      {noRate && <p className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{t('pay.noRateNote')}</p>}
+      {noRate && <p className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{t('pay.noRateNote', { client: opName(run.operation) })}</p>}
       <Panel>
         <Figures items={[
           { label: t('pay.drivers'), value: f.number(run.totals.drivers) },

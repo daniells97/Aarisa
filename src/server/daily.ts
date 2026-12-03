@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { auditLog, contractors, dayListSends, drivers, executionSortCodes, executionView, routeExecutions, routes, sortCodes, users, workRecords } from '~/db/schema';
+import { auditLog, contractors, dayListSends, drivers, executionSortCodes, executionView, operations, routeExecutions, routes, sortCodes, users, workRecords } from '~/db/schema';
 import { todayLA } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
@@ -140,6 +140,9 @@ export async function loadDay(tx: Tx, actor: Actor, date: string, operation?: st
 
   const count = (s: DayStatus | 'contractor') => codeRows.filter((r) => (s === 'contractor' ? r.contractorRoute && r.status !== 'no_driver' : !r.contractorRoute && r.status === s)).length;
   const first = await operationFor(tx, undefined, 'daily_list');
+  // The client people are labelled with when they aren't on T-Force (the first client whose report names the driver).
+  const [hovership] = await tx.select({ name: operations.name }).from(operations).where(eq(operations.driverSource, 'report_code')).orderBy(asc(operations.createdAt), asc(operations.code)).limit(1);
+  const hovershipName = hovership?.name ?? null;
   // Driver codes taken off the list: picking one in a new record brings it back with its usual driver and routes.
   const offRows = await tx.select().from(routes).where(and(eq(routes.operationId, op.id), eq(routes.active, false))).orderBy(asc(routes.code));
   const offUsual = await usualSortCodes(tx, offRows.map((r) => r.id));
@@ -167,8 +170,9 @@ export async function loadDay(tx: Tx, actor: Actor, date: string, operation?: st
     options: {
       // People on T-Force first (Drivers and rates → Platform); the rest can still be picked, labelled with their
       // platform, so nobody gets created twice. Picking one of them puts them on T-Force too.
-      drivers: [...driverRows.filter((d) => d.active && d.worksTforce), ...driverRows.filter((d) => d.active && !d.worksTforce)]
-        .map((d) => ({ id: d.id, name: d.fullName, contractor: d.contractorId ? cName.get(d.contractorId) ?? null : d.worksTforce ? null : 'Hovership' })),
+      // Another client's list (METRICS…) has everyone in order, with only their company if they have one.
+      drivers: (op.id === first.id ? [...driverRows.filter((d) => d.active && d.worksTforce), ...driverRows.filter((d) => d.active && !d.worksTforce)] : driverRows.filter((d) => d.active))
+        .map((d) => ({ id: d.id, name: d.fullName, contractor: d.contractorId ? cName.get(d.contractorId) ?? null : d.worksTforce || op.id !== first.id ? null : hovershipName })),
       contractors: contractorRows,
       sortCodes: sortCodeOptions,
       // Driver codes taken off the list: typing one in a new record brings it back with its history.
@@ -296,7 +300,7 @@ export async function assignRoute(tx: Tx, actor: Actor, input: { date: string; r
   if (cols.driverId && !opts.moving && !samePayee(cols, usual)) {
     await assertNotOnList(tx, route.operationId, input.date, cols.driverId, { exceptRouteId: route.id, allowWithoutCode: true });
   }
-  if (cols.driverId) await putOnTforce(tx, actor, cols.driverId);
+  if (cols.driverId) await putOnTforce(tx, actor, cols.driverId, route.operationId);
   const status: DayStatus = !cols.driverId && !cols.contractorId ? 'no_driver' : samePayee(cols, usual) ? 'confirmed' : 'changed';
   const { before, after } = await writeAssignment(tx, actor, input.date, input.routeId, { ...cols, status });
   return { assignmentId: after.id, previous: before ? { driverId: before.driverId, contractorId: before.contractorId, rawName: before.rawName, status: before.status } : null };
@@ -495,7 +499,7 @@ export async function addRoute(tx: Tx, actor: Actor, input: { date: string; code
   else payee = input.payee;
   const cols = payeeCols(payee);
   if (cols.driverId && !(await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, cols.driverId))).length) throw new RuleError('not_found');
-  if (cols.driverId) await putOnTforce(tx, actor, cols.driverId);
+  if (cols.driverId) await putOnTforce(tx, actor, cols.driverId, op.id);
   if (cols.contractorId && !(await tx.select({ id: contractors.id }).from(contractors).where(eq(contractors.id, cols.contractorId))).length) throw new RuleError('not_found');
 
   // A driver code taken off the list earlier comes back with its history; the person becomes its usual driver.
@@ -504,8 +508,12 @@ export async function addRoute(tx: Tx, actor: Actor, input: { date: string; code
   return route;
 }
 
-/** Someone given a T-Force driver code works on T-Force from now on (Drivers and rates → Platform). */
-async function putOnTforce(tx: Tx, actor: Actor, driverId: string) {
+/**
+ * Someone given a T-Force driver code works on T-Force from now on (Drivers and rates → Platform). The flag is
+ * T-Force's own: a client added later (METRICS…) doesn't mark them as T-Force people (Dec 3 2026).
+ */
+async function putOnTforce(tx: Tx, actor: Actor, driverId: string, operationId: string) {
+  if ((await operationFor(tx, undefined, 'daily_list')).id !== operationId) return;
   const [before] = await tx.select().from(drivers).where(eq(drivers.id, driverId));
   if (!before || before.worksTforce) return;
   const [after] = await tx.update(drivers).set({ worksTforce: true }).where(eq(drivers.id, driverId)).returning();
@@ -671,7 +679,7 @@ export async function addPersonToday(tx: Tx, actor: Actor, input: { date: string
   const op = await operationFor(tx, input.operation, 'daily_list');
   await assertNotLocked(tx, op, input.date);
   await assertNotOnList(tx, op.id, input.date, input.driverId);
-  await putOnTforce(tx, actor, input.driverId);
+  await putOnTforce(tx, actor, input.driverId, op.id);
   return (await writePersonDay(tx, actor, op.id, input.date, input.driverId)).id;
 }
 
@@ -683,7 +691,7 @@ export async function setPersonToday(tx: Tx, actor: Actor, input: { executionId:
   await assertNotLocked(tx, op, row.date);
   if (row.driverId === input.driverId) return row.id;
   await assertNotOnList(tx, op.id, row.date, input.driverId);
-  await putOnTforce(tx, actor, input.driverId);
+  await putOnTforce(tx, actor, input.driverId, op.id);
   const payeeId = await payeeIdOf(tx, { driverId: input.driverId, contractorId: null });
   const [after] = await tx.update(routeExecutions).set({ payeeId, driverId: input.driverId, status: 'changed', updatedAt: new Date() }).where(eq(routeExecutions.id, row.id)).returning();
   await audit(tx, { table: 'route_executions', recordId: row.id, action: 'update', before: row, after, userId: actor.userId, source: actor.source });

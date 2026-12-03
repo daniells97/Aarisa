@@ -11,7 +11,7 @@ test.describe('T-Force payroll', () => {
     const approve = page.getByRole('button', { name: 'Review and approve' });
     await expect(approve).toBeDisabled();
     await expect(approve).toHaveAccessibleDescription(/3 open exceptions to clear/);
-    await expect(page.getByText('Money shows once the T-Force e-commerce rate is added')).toBeVisible();
+    await expect(page.getByText('Money shows once the T-Force rate is added')).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: 'Puma' })).toContainText('685');
     await expect(page.getByRole('columnheader', { name: 'Bonuses' })).toHaveCount(0);
   });

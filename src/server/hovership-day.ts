@@ -45,6 +45,8 @@ async function daysOn(tx: Tx, operationId: string, date: string) {
 export async function loadHovershipDay(tx: Tx, actor: Actor, date: string, operation?: string) {
   assertCan(actor, 'payroll.view');
   const op = await operationFor(tx, operation, 'report_code');
+  // People not on this client are labelled with the daily-list client they work on (T-Force), by its own name.
+  const listName = (await operationFor(tx, undefined, 'daily_list').catch(() => null))?.name ?? null;
   const everyone = await driverProfiles(tx, date);
   const days = await daysOn(tx, op.id, date);
   const dayOf = new Map(days.filter((d) => d.payeeDriverId).map((d) => [d.payeeDriverId!, d]));
@@ -111,7 +113,7 @@ export async function loadHovershipDay(tx: Tx, actor: Actor, date: string, opera
         .map((d) => ({ id: d.id, name: d.fullName })),
       // For "Driver today": people on Hovership first, then everyone else (labelled), so nobody is created twice.
       drivers: [...everyone.filter((d) => d.active && d.worksHovership).map((d) => ({ id: d.id, name: d.fullName, contractor: null as string | null })),
-        ...everyone.filter((d) => d.active && !d.worksHovership).map((d) => ({ id: d.id, name: d.fullName, contractor: 'T-Force' }))],
+        ...everyone.filter((d) => d.active && !d.worksHovership).map((d) => ({ id: d.id, name: d.fullName, contractor: listName }))],
     },
     // "Copy the previous day": the last day before this one with a list.
     previous: await (async () => {

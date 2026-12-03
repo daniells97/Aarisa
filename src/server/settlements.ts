@@ -116,7 +116,7 @@ export async function loadSettlements(tx: Tx, actor: Actor, today: string, filte
     const s = settlementStatus({ expectedCents: l.expectedCents, expectedDate: l.expectedDate, receivedCents: rec.cents, claim }, today);
     const j = jobs.find((x) => x.job.id === l.extraJobId);
     return {
-      id: l.id, operation: opCode.get(l.operationId)!, kind: l.kind, reference: l.reference, periodStart: l.periodStart, periodEnd: l.periodEnd,
+      id: l.id, operation: opCode.get(l.operationId)!, termsDays: ops.find((o) => o.id === l.operationId)?.paymentTermsDays ?? null, kind: l.kind, reference: l.reference, periodStart: l.periodStart, periodEnd: l.periodEnd,
       expectedCents: l.expectedCents, expectedDate: l.expectedDate, receivedCents: rec.cents, paidOn: s.status === 'paid' ? rec.lastDate : null,
       missingCents: s.missingCents, daysLate: s.daysLate, status: s.status as SettlementStatus, paidToPayee: paidOut.has(l.id),
       claimSentAt: sent?.sentAt?.toISOString() ?? null, claimSentTo: sent?.sentTo ?? null,

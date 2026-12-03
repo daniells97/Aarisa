@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
 import type { getSetup } from '~/server/setup-fns';
 import { createClient, deleteClientContact, saveClient, saveClientContact, saveContractRules, saveReportLayout } from '~/server/clients-fns';
 import { parseCsv } from '~/integrations/csv';
-import { Button } from './Button';
+import { Button, buttonClass } from './Button';
 import { Dialog } from './Dialog';
 import { CheckField, FormError, SelectField, TextField } from './Field';
 import { Panel } from './Panel';
@@ -73,6 +73,23 @@ function ClientPanel({ client, canEdit }: { client: Client; canEdit: boolean }) 
       <div className="panel-body stack">
         {details ? <p style={{ margin: 0 }}>{details}</p> : <p className="muted" style={{ margin: 0 }}>{t('cl.noDetails')}</p>}
         <h3 className="cond" style={{ margin: 0 }}>{t('cl.contracts')}</h3>
+        {client.contracts.filter((o) => o.pending.length > 0).map((o) => (
+          <div key={o.id} className="notice" role="note" aria-label={t('cl.pendingTitle', { name: o.name })}>
+            <div className="stack" style={{ gap: 8 }}>
+              <strong>{t('cl.pendingTitle', { name: o.name })}</strong>
+              <ul style={{ margin: 0, paddingLeft: 20 }}>
+                {o.pending.map((p) => <li key={p}>{t(`cl.pending.${p}`)}</li>)}
+              </ul>
+              {canEdit && (
+                <span className="row" style={{ gap: 8 }}>
+                  {o.pending.includes('services') && <Link to="/settings/rates" search={{ tab: 'services' } as never} className={buttonClass('secondary', 'sm')}>{t('cl.goServices')}</Link>}
+                  {o.pending.includes('rates') && <Link to="/settings/rates" search={{ tab: 'rates' } as never} className={buttonClass('secondary', 'sm')}>{t('cl.goRates')}</Link>}
+                  {o.pending.includes('layout') && <Button size="sm" onClick={() => setLayoutOf(o)}>{t('lay.set')}</Button>}
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
       </div>
       <ul className="hist-cards setup-cards phone-only">
         {client.contracts.map((o) => (

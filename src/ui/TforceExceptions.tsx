@@ -54,7 +54,7 @@ export function ExceptionCard({ ex, week }: { ex: Ex; week: Week }) {
       break;
     }
     default:
-      title = t('wk.ex.no_pieces', { day }); body = t('wk.ex.no_pieces.body', { driver: ex.payee ?? '' });
+      title = t('wk.ex.no_pieces', { day }); body = t('wk.ex.no_pieces.body', { driver: ex.payee ?? '', client: week.operation.name });
   }
 
   const can = week.canResolve;
@@ -76,7 +76,7 @@ export function ExceptionCard({ ex, week }: { ex: Ex; week: Week }) {
           {ex.type === 'low_pieces' && <Button disabled={busy} onClick={() => resolve({ action: 'pay_as_reported' }, 'wk.resolved.pay_as_reported')}>{t('wk.payAsReported')}</Button>}
           {(ex.type === 'low_pieces' || ex.type === 'no_pieces') && <>
             {week.canPayOther && ex.basis?.hasPayee && <Button disabled={busy} onClick={() => setPiecesForm('pay_other')}>{t('wk.payOther')}</Button>}
-            <Button disabled={busy} onClick={() => setPiecesForm('ask_client')}>{t('wk.askClient')}</Button>
+            <Button disabled={busy} onClick={() => setPiecesForm('ask_client')}>{t('wk.askClient', { client: week.operation.name })}</Button>
           </>}
           {ex.type === 'no_pieces' && <Button disabled={busy} onClick={() => resolve({ action: 'not_ours' }, 'wk.resolved.not_ours')}>{t('wk.notOurs')}</Button>}
         </div>
@@ -153,7 +153,7 @@ function PiecesForm({ mode, client, showMoney, ex, basis, canPayOther, busy, onC
 
   return (
     <form className="stack ex-actions pieces-form" onSubmit={submit} aria-labelledby={`${id}-title`}>
-      <strong id={`${id}-title`}>{t(mode === 'pay_other' ? 'wk.payOther' : 'wk.askClient')}</strong>
+      <strong id={`${id}-title`}>{mode === 'pay_other' ? t('wk.payOther') : t('wk.askClient', { client })}</strong>
       <p className="muted" style={{ margin: 0 }}>{t('wk.pf.facts', { client, reported: pieces(basis.reported), usual: basis.usual })}</p>
       {mode === 'ask_client' && <>
         <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -227,7 +227,7 @@ export function NoPiecesBulk({ week }: { week: Week }) {
   };
   return (
     <div className="notice notice-info" style={{ margin: '0 16px 12px', flexWrap: 'wrap', gap: 10 }}>
-      <span style={{ flex: '1 1 260px' }}>{t('wk.noPiecesLead', { count: n })}</span>
+      <span style={{ flex: '1 1 260px' }}>{t('wk.noPiecesLead', { count: n, client: week.operation.name })}</span>
       <Button onClick={go} disabled={busy}>{t('wk.noPiecesAll', { count: n })}</Button>
     </div>
   );

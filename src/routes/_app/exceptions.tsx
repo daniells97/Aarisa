@@ -21,7 +21,7 @@ function ExceptionsPage() {
   const range = `${f.date(week.week.start, { month: 'long', day: 'numeric' })} – ${f.date(week.days.at(-1)!, { month: 'long', day: 'numeric' })}`;
   return (
     <>
-      <PageHead title={t('wk.exceptions')} lead={<>{t('wk.mobileTitle', { range })}. {open.length ? t('wk.mobileLead') : t('wk.allClear')}</>}
+      <PageHead title={t('wk.exceptions')} lead={<>{t('wk.mobileTitle', { range, client: week.operation.name })}. {open.length ? t('wk.mobileLead') : t('wk.allClear')}</>}
         actions={<Link to="/tforce/week/$weekId" params={{ weekId: week.week.start }}>{t('wk.title')}</Link>} />
       <Panel>
         {open.length === 0 ? <p className="panel-body muted" style={{ paddingTop: 20, margin: 0 }}>{t('wk.noExceptions')}</p>
