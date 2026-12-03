@@ -7,6 +7,7 @@ import { MAX_RANGE_DAYS, historyRange, rangeTooLong, type HistoryPeriod } from '
 import { getHistory } from '~/server/history-fns';
 import { Figures, Icon, PageHead, Panel, Pill, RoutePlate, SelectField, TextField, buttonClass, useFormat } from '~/ui';
 import { useClientName } from '~/ui/ClientNames';
+import { useState } from 'react';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const search = z.object({
@@ -26,6 +27,22 @@ function rangeOf(s: Search) {
 const DAY_LABEL = { confirmed: 'td.status.confirmed', proposed: 'td.statusToConfirm', off: 'td.status.off', no_driver: 'td.status.no_driver' } as const;
 const DAY_TONE = { confirmed: 'ok', proposed: 'waiting', off: 'bad', no_driver: 'warn' } as const;
 
+// "Day by day" sorts by any column (client request, Dec 3 2026); tapping the same title again reverses it.
+type DayKey = 'date' | 'contract' | 'code' | 'person' | 'routes' | 'pieces' | 'status';
+const DAY_KEYS: DayKey[] = ['date', 'contract', 'code', 'person', 'routes', 'pieces', 'status'];
+const STATUS_ORDER = { confirmed: 0, proposed: 1, no_driver: 2, off: 3 } as const;
+
+function DaySortTh({ label, k, sort, choose, right }: { label: string; k: DayKey; sort: { key: DayKey; desc: boolean }; choose: (k: DayKey) => void; right?: boolean }) {
+  const on = sort.key === k;
+  return (
+    <th scope="col" className={right ? 'r' : undefined} aria-sort={on ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
+      <button type="button" className={on ? 'th-sort on' : 'th-sort'} onClick={() => choose(k)}>
+        {label}<span aria-hidden="true" className="th-arrow">{on ? (sort.desc ? '↓' : '↑') : '↕'}</span>
+      </button>
+    </th>
+  );
+}
+
 export const Route = createFileRoute('/_app/history')({
   validateSearch: search,
   loaderDeps: ({ search: s }) => s,
@@ -43,6 +60,8 @@ function HistoryPage() {
   const locale = useLocale();
   const data = Route.useLoaderData();
   const s = Route.useSearch();
+  const [daySort, setDaySort] = useState<{ key: DayKey; desc: boolean }>({ key: 'date', desc: false });
+  const chooseDay = (k: DayKey) => setDaySort((x) => (x.key === k ? { key: k, desc: !x.desc } : { key: k, desc: k === 'pieces' }));
   const navigate = useNavigate({ from: '/history' });
   const period: HistoryPeriod = s.period ?? 'week';
   const date = s.date ?? todayLA();
@@ -57,6 +76,25 @@ function HistoryPage() {
     : `${f.date(range.from)} – ${f.date(range.to)}`;
   const shortDay = (d: string) => f.date(d, { weekday: 'short', month: 'short', day: 'numeric' });
   const onePersonOneDay = !!s.driver && range.from === range.to;
+  // Empty values (no code, no person, no pieces) always go last, whichever way the column runs.
+  const dayValue = (r: (typeof data.rows)[number], k: DayKey): string | number | null => {
+    switch (k) {
+      case 'date': return r.date;
+      case 'contract': return clientName(r.operation);
+      case 'code': return r.driverCode;
+      case 'person': return r.name ?? r.rawName ?? null;
+      case 'routes': return r.sortCodes[0] ?? null;
+      case 'pieces': return r.pieces;
+      case 'status': return STATUS_ORDER[r.status];
+    }
+  };
+  const dayRows = [...data.rows].sort((a, b) => {
+    const x = dayValue(a, daySort.key), y = dayValue(b, daySort.key);
+    if (x == null || y == null) return x == null && y == null ? a.date.localeCompare(b.date) : x == null ? 1 : -1;
+    const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), locale, { numeric: true, sensitivity: 'base' });
+    return (daySort.desc ? -c : c) || a.date.localeCompare(b.date);
+  });
+  const dayLabels: Record<DayKey, string> = { date: t('hi.date'), contract: t('hi.contract'), code: t('td.route'), person: t('hi.person'), routes: t('hi.routes'), pieces: t('hi.pieces'), status: t('td.status') };
 
   return (
     <>
@@ -95,9 +133,9 @@ function HistoryPage() {
               {data.options.people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? '' : ` (${t('pill.inactive')})`}</option>)}
             </SelectField>
             {(!s.op || data.options.operations.find((o) => o.code === s.op)?.driverSource === 'daily_list') && (
-              <SelectField label={t('hi.driverCode')} value={s.code ?? ''} onChange={(e) => go({ code: e.target.value || undefined })}>
+              <SelectField label={s.op ? t('hi.driverCodeOf', { client: clientName(s.op) }) : t('hi.driverCode')} value={s.code ?? ''} onChange={(e) => go({ code: e.target.value || undefined })}>
                 <option value="">{t('hi.all')}</option>
-                {data.options.driverCodes.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}
+                {data.options.driverCodes.filter((c) => !s.op || c.operation === s.op).map((c) => <option key={c.id} value={c.id}>{c.code}{s.op || data.options.operations.filter((o) => o.driverSource === 'daily_list').length < 2 ? '' : ` · ${clientName(c.operation)}`}</option>)}
               </SelectField>
             )}
           </div>
@@ -160,9 +198,9 @@ function HistoryPage() {
           <>
           <div className="table-wrap desktop-only">
             <table>
-              <thead><tr><th scope="col">{t('hi.date')}</th><th scope="col">{t('hi.contract')}</th><th scope="col">{t('td.route')}</th><th scope="col">{t('hi.person')}</th><th scope="col">{t('hi.routes')}</th><th scope="col" className="r">{t('hi.pieces')}</th><th scope="col">{t('td.status')}</th></tr></thead>
+              <thead><tr>{DAY_KEYS.map((k) => <DaySortTh key={k} k={k} label={dayLabels[k]} sort={daySort} choose={chooseDay} right={k === 'pieces'} />)}</tr></thead>
               <tbody>
-                {data.rows.map((r) => (
+                {dayRows.map((r) => (
                   <tr key={r.id}>
                     <td className="num">{f.date(r.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
                     <td>{clientName(r.operation)}</td>
@@ -176,8 +214,19 @@ function HistoryPage() {
               </tbody>
             </table>
           </div>
+          <div className="panel-body phone-only" style={{ paddingBottom: 0 }}>
+            <label className="sort-select">
+              <span>{t('sort.by')}</span>
+              <select className="input" value={`${daySort.key}:${daySort.desc ? 'desc' : 'asc'}`} onChange={(e) => { const [k, d] = e.target.value.split(':'); setDaySort({ key: k as DayKey, desc: d === 'desc' }); }}>
+                {DAY_KEYS.flatMap((k) => [
+                  <option key={`${k}:asc`} value={`${k}:asc`}>{dayLabels[k]} ↑</option>,
+                  <option key={`${k}:desc`} value={`${k}:desc`}>{dayLabels[k]} ↓</option>,
+                ])}
+              </select>
+            </label>
+          </div>
           <ul className="hist-cards phone-only">
-            {data.rows.map((r) => (
+            {dayRows.map((r) => (
               <li key={r.id}>
                 <div className="hist-card-top">
                   <span className="muted num">{shortDay(r.date)} · {clientName(r.operation)}</span>

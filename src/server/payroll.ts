@@ -180,7 +180,7 @@ export async function loadRun(tx: Tx, actor: Actor, runId: string, now = new Dat
   const info = await payeeInfo(tx, [...live.warnings.newPayees, ...live.warnings.negativeDays.map((d) => d.payee)]);
 
   return {
-    runId, operation, period: live.period, status, showMoney,
+    runId, operation, driverSource: op.driverSource, period: live.period, status, showMoney,
     approvedAt: run?.approvedAt?.toISOString() ?? null, approvedBy: approver, paidAt: run?.paidAt?.toISOString() ?? null,
     reopenableUntil,
     canApprove: can(actor.role, 'payroll.approve') && (status === 'ready' || (status === 'reopened' && live.ready)),

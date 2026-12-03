@@ -129,7 +129,11 @@ export async function loadHistory(tx: Tx, actor: Actor, input: { from: string; t
     options: {
       operations: ops.filter((o) => o.active).map((o) => ({ code: o.code, name: o.name, driverSource: o.driverSource })),
       people: people.map((p) => ({ id: p.id, name: p.fullName, active: p.active })),
-      driverCodes: routeRows.filter((r) => ops.find((o) => o.id === r.operationId)?.driverSource === 'daily_list').map((r) => ({ id: r.id, code: r.code })).sort((a, b) => a.code.localeCompare(b.code)),
+      // Each contract's own driver codes (Dec 3 2026: a client added later showed T-Force's here).
+      driverCodes: routeRows.flatMap((r) => {
+        const op = ops.find((o) => o.id === r.operationId);
+        return op?.driverSource === 'daily_list' ? [{ id: r.id, code: r.code, operation: op.code }] : [];
+      }).sort((a, b) => a.code.localeCompare(b.code)),
     },
   };
 }

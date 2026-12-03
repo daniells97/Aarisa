@@ -27,7 +27,8 @@ function RunPage() {
   const toast = useToast();
   const [approving, setApproving] = useState(false);
   const range = rangeText(run.period, t, f);
-  const tforce = run.operation === 'tforce';
+  // Pieces and the daily-list check for every client whose list names the driver (T-Force, METRICS…), not by name.
+  const tforce = run.driverSource === 'daily_list';
   // Without a rate the amounts are unknown, not zero.
   const noRate = run.blockers.some((b) => b.kind === 'missing_rates');
   const money = (c: number | null) => (noRate ? '–' : f.money(c));
@@ -226,7 +227,7 @@ function ApproveDialog({ run, range, onClose }: { run: Run; range: string; onClo
         <h3 id="checks-h" style={{ fontSize: 20 }}>{t('ap.checks')}</h3>
         <ul className="checks">
           {run.weeks.map((wk) => <li key={wk.start}><span className="check-ok" aria-hidden="true">✓</span>{t('pay.weekRead', { date: f.date(wk.start, { month: 'long', day: 'numeric' }) })}</li>)}
-          <li><span className="check-ok" aria-hidden="true">✓</span>{t(run.operation === 'tforce' ? 'ap.checkExceptions' : 'ap.checkCodes')}</li>
+          <li><span className="check-ok" aria-hidden="true">✓</span>{t(run.driverSource === 'daily_list' ? 'ap.checkExceptions' : 'ap.checkCodes')}</li>
           <li><span className="check-ok" aria-hidden="true">✓</span>{t('ap.checkRates')}</li>
         </ul>
       </section>
