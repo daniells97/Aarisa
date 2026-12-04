@@ -28,8 +28,8 @@ function operationGroups(ops: ShellOperation[]): NavGroup[] {
     return {
       title: o.name,
       items: o.driverSource === 'daily_list'
-        // Today's drivers is one item at the top (tabs T-Force | Hovership inside); another daily-list contract keeps its own.
-        ? [...(op ? [{ to: '/tforce/today', label: 'nav.todayDrivers' as const, icon: 'calendar' as const, op }] : []), { to: '/tforce/week', label: 'nav.weeklyCheck' as const, icon: 'swap' as const, op }]
+        // Today's drivers is one item at the top, with a tab per client inside (client request, Dec 4 2026).
+        ? [{ to: '/tforce/week', label: 'nav.weeklyCheck' as const, icon: 'swap' as const, op }]
         : [{ to: '/hovership', label: 'nav.weeklyReport' as const, icon: 'file' as const, op }],
     };
   });

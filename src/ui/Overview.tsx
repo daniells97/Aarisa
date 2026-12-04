@@ -207,7 +207,7 @@ function Need({ item }: { item: NeedItem }) {
       const [kind, weeks] = item.reason.split(':');
       body = kind === 'missing_report'
         ? t('pay.blocker.missing_report', { weeks: (weeks ?? '').split(',').map((w) => f.date(w, { month: 'long', day: 'numeric' })).join(', ') })
-        : t(`pay.blocker.${kind}` as MessageKey, { count: '' });
+        : t(`pay.blocker.${kind}` as MessageKey, { count: weeks ?? '' });
       action = <Link className={buttonClass('secondary', 'sm')} to="/payroll/$runId" params={{ runId: item.runId }}>{t('ov.open')}</Link>;
       break;
     }

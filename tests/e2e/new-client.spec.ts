@@ -27,7 +27,10 @@ test.describe('new client', () => {
     await expect(page.getByRole('status')).toContainText('Layout saved');
 
     await page.reload();
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Daily operations' }).last().click();
+    // No menu item of its own: Daily operations has a tab per client.
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Daily operations' })).toHaveCount(1);
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Daily operations' }).click();
+    await page.getByRole('navigation', { name: 'Contracts' }).getByRole('link', { name: 'E2E Parcel' }).click();
     await expect(page).toHaveURL(/op=e2e_parcel/);
     await expect(page.getByText("E2E Parcel's report next Monday")).toBeVisible();
 

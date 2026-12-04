@@ -145,7 +145,7 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
     }
     // A blocker already listed above (open exceptions, or a report client's missing rates) isn't said twice.
     const b = run.status === 'draft' ? run.blockers.find((x) => x.kind !== 'open_exceptions' && !(x.kind === 'missing_rates' && o.driverSource === 'report_code')) : undefined;
-    if (b && b.kind !== 'no_work') needs.push({ ...ref(o), kind: 'run_blocked', runId: run.runId, start: run.period.start, end: run.period.end, reason: b.kind === 'missing_report' ? `missing_report:${b.weeks.join(',')}` : b.kind });
+    if (b && b.kind !== 'no_work') needs.push({ ...ref(o), kind: 'run_blocked', runId: run.runId, start: run.period.start, end: run.period.end, reason: b.kind === 'missing_report' ? `missing_report:${b.weeks.join(',')}` : b.kind === 'missing_rates' ? `missing_rates:${b.count}` : b.kind });
   }
   // Money already paid out and not collected comes right after payroll blockers (design 6.2).
   if (showMoney) {
