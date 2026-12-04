@@ -485,8 +485,8 @@ li.new-record { background: var(--brand-tint); display: flex; flex-direction: co
 .card-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin: 0; }
 .card-figures dt { font-size: 13px; color: var(--ink-4); }
 .card-figures dd { margin: 0; font-weight: 600; }
-.card-actions { display: flex; gap: 8px; }
-.card-actions .btn { flex: 1; min-height: 44px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.card-actions .btn { flex: 1 1 auto; min-height: 44px; }
 /* Setup sections on a phone: chips that wrap, so every section is visible without scrolling sideways. */
 @media (max-width: 899px) {
   .tabs.tabs-wrap { flex-wrap: wrap; gap: 8px; border-bottom: 0; overflow: visible; }
