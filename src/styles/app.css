@@ -585,3 +585,8 @@ li.new-record { background: var(--brand-tint); display: flex; flex-direction: co
 /* Send list dialog: who will get it. */
 .send-to { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .send-to li { display: flex; flex-direction: column; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+
+/* Overview bars: one stacked segment per client, first client at the bottom. */
+.bar-stack { width: 100%; max-width: 44px; display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; }
+.bar-seg { display: block; width: 100%; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; }

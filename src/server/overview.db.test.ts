@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HOVERSHIP_CSV, actorAs, clearHovership, withRollback } from '../../tests/helpers/db';
+import { operations } from '~/db/schema';
 import { importHovership } from './hovership';
+import { getOperation } from './ops';
 import { loadOverview, weeksStartingIn } from './overview';
 
 describe('overview (server)', () => {
@@ -9,11 +11,13 @@ describe('overview (server)', () => {
       await clearHovership(tx);
       await importHovership(tx, actorAs('owner'), { fileName: 'f.csv', text: HOVERSHIP_CSV });
       const o = await loadOverview(tx, actorAs('owner'), '2026-06-22', { week: '2026-06-15' });
-      expect(o.figures).toMatchObject({ hovershipPackages: 2_553, hovershipRouteDays: 51, profitCents: 1_222_50 });
-      expect(o.hovership.revenueCents).toBe(7_792_00 + 775_00);
-      expect(o.needs.map((n) => n.kind).filter((k) => k !== 'tforce_exceptions' && k !== 'late_payment')).toEqual(['run_ready', 'lost_day']);
-      expect(o.perDay.reduce((s, d) => s + d.hovership, 0)).toBe(2_553);
-      expect(o.figures.tforcePieces).toBe(4_910); // seeded T-Force report for the same week
+      const hov = o.ops.find((x) => x.code === 'hovership')!;
+      expect(hov).toMatchObject({ units: 2_553, routeDays: 51, profitCents: 1_222_50, revenueCents: 7_792_00 + 775_00 });
+      expect(o.figures.profitCents).toBe(1_222_50);
+      expect(o.needs.filter((n) => 'operation' in n && n.operation === 'hovership' && n.kind !== 'late_payment').map((n) => n.kind)).toEqual(['run_ready', 'lost_day']);
+      expect(o.perDay.reduce((s, d) => s + (d.byOp.hovership ?? 0), 0)).toBe(2_553);
+      expect(o.ops.find((x) => x.code === 'tforce')!.units).toBe(4_910); // seeded T-Force report for the same week
+      expect(o.figures.packages).toBe(2_553 + 4_910);
     }));
 
   it('gives dispatchers no profit, revenue or lost-money items', () =>
@@ -21,8 +25,24 @@ describe('overview (server)', () => {
       await clearHovership(tx);
       await importHovership(tx, actorAs('owner'), { fileName: 'f.csv', text: HOVERSHIP_CSV });
       const o = await loadOverview(tx, actorAs('dispatcher'), '2026-06-22', { week: '2026-06-15' });
-      expect([o.figures.profitCents, o.figures.profitChangePct, o.hovership.revenueCents, o.hovership.profitCents]).toEqual([null, null, null, null]);
+      const hov = o.ops.find((x) => x.code === 'hovership')!;
+      expect([o.figures.profitCents, o.figures.profitChangePct, hov.revenueCents, hov.profitCents]).toEqual([null, null, null, null]);
       expect(o.needs.some((n) => n.kind === 'lost_day' || n.kind === 'run_ready')).toBe(false);
+    }));
+});
+
+describe('overview with a client added later', () => {
+  it('lists every active client, in the order of the daily tabs, with its own pieces and needs', () =>
+    withRollback(async (tx) => {
+      const owner = actorAs('owner');
+      const tf = await getOperation(tx, 'tforce');
+      const [op] = await tx.insert(operations).values({ clientId: tf.clientId, code: 'metrics_t', name: 'METRICS', driverSource: 'daily_list', payCycle: 'weekly', cycleAnchor: '2026-06-01', paymentTermsDays: 15 }).returning();
+      const o = await loadOverview(tx, owner, '2026-06-22', { week: '2026-06-15' });
+      expect(o.ops.map((x) => x.code)).toEqual(['tforce', 'hovership', 'metrics_t']);
+      expect(o.ops[2]).toMatchObject({ name: 'METRICS', kind: 'daily_list', op: 'metrics_t', termsDays: 15, units: 0 });
+      expect(o.perDay.every((d) => d.byOp.metrics_t === 0)).toBe(true);
+      expect(o.needs.every((n) => n.kind === 'late_payment' || ['tforce', 'hovership'].includes(n.operation))).toBe(true);
+      expect(op!.id).toBeTruthy();
     }));
 });
 

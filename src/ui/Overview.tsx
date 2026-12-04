@@ -40,7 +40,14 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
   const shiftMonth = (k: number) => addDays(`${m ?? data.week.start.slice(0, 7)}-15`, k * 30).slice(0, 7);
   const first = userName.split(' ')[0] ?? userName;
   const pct = data.figures.profitChangePct;
-  const max = Math.max(1, ...data.perDay.map((d) => d.hovership + d.tforce));
+  const max = Math.max(1, ...data.perDay.map((d) => d.total));
+  const ops = data.ops;
+  // "4,910 T-Force, 2,553 Hovership, 0 METRICS": each client's share of a figure.
+  const split = (f1: (o: (typeof ops)[number]) => number) => ops.length > 1 ? ops.map((o) => `${f.number(f1(o))} ${o.name}`).join(', ') : undefined;
+  const paid = ops.filter((o) => o.driversCents != null).map((o) => o.name);
+  const later = ops.filter((o) => o.driversCents == null).map((o) => o.name);
+  const owedNote = !paid.length ? undefined : later.length ? t('ov.owedNoteSome', { done: paid.join(', '), later: later.join(', ') }) : paid.join(', ');
+  const profitOf = ops.filter((o) => o.kind === 'report_code').map((o) => o.name).join(', ');
   return (
     <>
       <PageHead title={t(greeting(hourLA), { name: first })} lead={lead}
@@ -92,11 +99,11 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
 
       <Panel>
         <Figures items={[
-          { label: t('ov.packages'), value: f.number(data.figures.packages), note: t('ov.packagesSplit', { tforce: f.number(data.figures.tforcePieces), hovership: f.number(data.figures.hovershipPackages) }) },
-          { label: t('ov.routeDays'), value: f.number(data.figures.routeDays), note: t('ov.routeDaysSplit', { tforce: data.figures.tforceRouteDays, hovership: data.figures.hovershipRouteDays }) },
-          { label: t('ov.owed'), value: f.money(data.figures.owedCents), note: data.tforce.payCents ? t('ov.owedNote') : t('ov.owedNoteBoth') },
+          { label: t('ov.packages'), value: f.number(data.figures.packages), note: split((o) => o.units) },
+          { label: t('ov.routeDays'), value: f.number(data.figures.routeDays), note: split((o) => o.routeDays) },
+          { label: t('ov.owed'), value: f.money(data.figures.owedCents), note: owedNote },
           ...(data.showMoney ? [{
-            label: t('ov.profit'),
+            label: profitOf ? t('ov.profitOf', { client: profitOf }) : t('ov.profitAll'),
             value: <span className={(data.figures.profitCents ?? 0) < 0 ? 'neg' : undefined}>{f.money(data.figures.profitCents)}</span>,
             note: pct == null ? undefined : pct === 0 ? t(m ? 'ov.sameMonth' : 'ov.same') : t(pct > 0 ? (m ? 'ov.upMonth' : 'ov.up') : (m ? 'ov.downMonth' : 'ov.down'), { pct: Math.abs(pct) }),
           }] : []),
@@ -109,44 +116,54 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
             <div className={m ? 'bars bars-month' : 'bars'} aria-hidden="true">
               {data.perDay.map((d) => (
                 <div key={d.date} className="bar-col">
-                  {!m && <span className="num bar-label">{d.hovership + d.tforce ? f.number(d.hovership + d.tforce) : ''}</span>}
-                  <span className="bar" style={{ height: `${Math.round((d.hovership / max) * 150)}px`, borderRadius: d.tforce ? '3px 3px 0 0' : undefined }} />
-                  {d.tforce > 0 && <span className="bar bar-tforce" style={{ height: `${Math.round((d.tforce / max) * 150)}px`, borderRadius: d.hovership ? '0 0 3px 3px' : '3px' }} />}
+                  {!m && <span className="num bar-label">{d.total ? f.number(d.total) : ''}</span>}
+                  <span className="bar-stack">
+                    {ops.map((o, i) => (d.byOp[o.code] ?? 0) > 0 && <span key={o.code} className="bar-seg" style={{ height: `${Math.round(((d.byOp[o.code] ?? 0) / max) * 150)}px`, background: chartColor(i) }} />)}
+                  </span>
                   <span className="bar-day">{m ? (d.date.endsWith('-01') || Number(d.date.slice(8)) % 7 === 1 ? Number(d.date.slice(8)) : '') : f.date(d.date, { weekday: 'short' })}</span>
                 </div>
               ))}
             </div>
-            <p className="legend"><span className="swatch swatch-tforce" aria-hidden="true" />T-Force <span className="swatch" aria-hidden="true" style={{ marginLeft: 12 }} />Hovership</p>
+            <p className="legend">{ops.map((o, i) => <span key={o.code} className="legend-item"><span className="swatch" aria-hidden="true" style={{ background: chartColor(i) }} />{o.name}</span>)}</p>
             <div className="visually-hidden"><table>
               <caption>{t('ov.byDayCaption')}</caption>
-              <thead><tr><th scope="col">{t('ov.day')}</th><th scope="col">T-Force</th><th scope="col">Hovership</th></tr></thead>
-              <tbody>{data.perDay.map((d) => <tr key={d.date}><th scope="row">{f.date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}</th><td>{d.tforce}</td><td>{d.hovership}</td></tr>)}</tbody>
+              <thead><tr><th scope="col">{t('ov.day')}</th>{ops.map((o) => <th key={o.code} scope="col">{o.name}</th>)}</tr></thead>
+              <tbody>{data.perDay.map((d) => <tr key={d.date}><th scope="row">{f.date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}</th>{ops.map((o) => <td key={o.code}>{d.byOp[o.code] ?? 0}</td>)}</tr>)}</tbody>
             </table></div>
           </div>
         </Panel>
         <Panel title={t('ov.eachOp')} id="ops">
-          <div className="op-block">
-            <div className="row" style={{ justifyContent: 'space-between' }}><strong>Hovership</strong><span className="muted">{t('ov.biweekly')}</span></div>
-            <dl className="op-figures">
-              {data.showMoney && <div><dt>{t('ov.revenue')}</dt><dd className="num">{f.money(data.hovership.revenueCents)}</dd></div>}
-              <div><dt>{t('ov.driversCost')}</dt><dd className="num">{f.money(data.hovership.driversCents)}</dd></div>
-              {data.showMoney && <div><dt>{t('hs.profit')}</dt><dd className="num">{f.money(data.hovership.profitCents)}</dd></div>}
-            </dl>
-            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{t('ov.hovershipTerms')}</p>
-          </div>
-          <div className="op-block">
-            <div className="row" style={{ justifyContent: 'space-between' }}><strong>T-Force</strong><span className="muted">{t('ov.weekly')}</span></div>
-            <dl className="op-figures">
-              <div><dt>{t('ov.pieces')}</dt><dd className="num">{f.number(data.tforce.pieces)}</dd></div>
-              <div><dt>{t('ov.routeDays')}</dt><dd className="num">{f.number(data.tforce.routeDays)}</dd></div>
-              <div><dt>{t('ov.driversCost')}</dt><dd className="num">{data.tforce.payCents ? f.money(data.tforce.payCents) : <span className="muted" style={{ font: '400 14px var(--font)' }}>{t('ov.tforceProfitLater')}</span>}</dd></div>
-            </dl>
-            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{t('ov.tforceTerms')}</p>
-          </div>
+          {ops.map((o) => (
+            <div key={o.code} className="op-block">
+              <div className="row" style={{ justifyContent: 'space-between' }}><strong>{o.name}</strong><span className="muted">{t(o.payCycle === 'biweekly' ? 'ov.biweekly' : 'ov.weekly')}</span></div>
+              <dl className="op-figures">
+                {o.kind === 'report_code' ? (
+                  <>
+                    {data.showMoney && <div><dt>{t('ov.revenue')}</dt><dd className="num">{f.money(o.revenueCents)}</dd></div>}
+                    <div><dt>{t('ov.packages')}</dt><dd className="num">{f.number(o.units)}</dd></div>
+                    <div><dt>{t('ov.driversCost')}</dt><dd className="num">{f.money(o.driversCents)}</dd></div>
+                    {data.showMoney && <div><dt>{t('hs.profit')}</dt><dd className="num">{f.money(o.profitCents)}</dd></div>}
+                  </>
+                ) : (
+                  <>
+                    <div><dt>{t('ov.pieces')}</dt><dd className="num">{f.number(o.units)}</dd></div>
+                    <div><dt>{t('ov.routeDays')}</dt><dd className="num">{f.number(o.routeDays)}</dd></div>
+                    <div><dt>{t('ov.driversCost')}</dt><dd className="num">{o.driversCents ? f.money(o.driversCents) : <span className="muted" style={{ font: '400 14px var(--font)' }}>{t('ov.tforceProfitLater')}</span>}</dd></div>
+                  </>
+                )}
+              </dl>
+              <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{t(o.settlementKind === 'invoice' ? 'ov.termsInvoice' : 'ov.termsDays', { days: o.termsDays })}</p>
+            </div>
+          ))}
         </Panel>
       </div>
     </>
   );
+}
+
+/** Bar and legend color of the i-th client: T-Force and Hovership keep theirs, clients added later get the next ones. */
+function chartColor(i: number) {
+  return `var(--chart-${['tforce', 'hovership', 'c3', 'c4', 'c5', 'c6'][i % 6]})`;
 }
 
 function Need({ item }: { item: NeedItem }) {
@@ -156,9 +173,9 @@ function Need({ item }: { item: NeedItem }) {
   let title: ReactNode, body: ReactNode, action: ReactNode;
   switch (item.kind) {
     case 'tforce_exceptions':
-      title = t('ov.tforceExceptions', { count: item.count });
-      body = t('ov.tforceExceptionsBody');
-      action = <Link className={buttonClass('primary', 'sm')} to="/tforce/week/$weekId" params={{ weekId: item.week }}>{t('ov.review')}</Link>;
+      title = t('ov.tforceExceptions', { count: item.count, client: item.client });
+      body = t('ov.tforceExceptionsBody', { client: item.client });
+      action = <Link className={buttonClass('primary', 'sm')} to="/tforce/week/$weekId" params={{ weekId: item.week }} search={{ op: item.op }}>{t('ov.review')}</Link>;
       break;
     case 'late_payment': {
       const client = clientName(item.operation);
@@ -171,22 +188,22 @@ function Need({ item }: { item: NeedItem }) {
       break;
     }
     case 'unknown_codes':
-      title = t('ov.unknownCodes', { count: item.count });
+      title = t('ov.unknownCodes', { count: item.count, client: item.client });
       body = t('ov.unknownCodesBody');
-      action = <Link className={buttonClass('primary', 'sm')} to="/hovership/week/$weekId" params={{ weekId: item.week }}>{t('ov.review')}</Link>;
+      action = <Link className={buttonClass('primary', 'sm')} to="/hovership/week/$weekId" params={{ weekId: item.week }} search={{ op: item.op }}>{t('ov.review')}</Link>;
       break;
     case 'missing_rates':
-      title = t('ov.missingRates', { count: item.count });
+      title = t('ov.missingRates', { count: item.count, client: item.client });
       body = t('ov.missingRatesBody');
-      action = <Link className={buttonClass('primary', 'sm')} to="/settings/rates">{t('ov.addRate')}</Link>;
+      action = <Link className={buttonClass('primary', 'sm')} to="/settings/rates" search={{ tab: 'rates' }}>{t('ov.addRate')}</Link>;
       break;
     case 'run_ready':
-      title = t('ov.runReady', { range: rangeText(item, t, f) });
+      title = t('ov.runReady', { range: rangeText(item, t, f), client: item.client });
       body = t('ov.runReadyBody', { amount: f.money(item.payCents) });
       action = <Link className={buttonClass('primary', 'sm')} to="/payroll/$runId" params={{ runId: item.runId }}>{t('ov.review')}</Link>;
       break;
     case 'run_blocked': {
-      title = t('ov.runBlocked', { range: rangeText(item, t, f) });
+      title = t('ov.runBlocked', { range: rangeText(item, t, f), client: item.client });
       const [kind, weeks] = item.reason.split(':');
       body = kind === 'missing_report'
         ? t('pay.blocker.missing_report', { weeks: (weeks ?? '').split(',').map((w) => f.date(w, { month: 'long', day: 'numeric' })).join(', ') })
@@ -195,9 +212,9 @@ function Need({ item }: { item: NeedItem }) {
       break;
     }
     case 'lost_day':
-      title = t('ov.lostDay', { name: item.name });
+      title = t('ov.lostDay', { name: item.name, client: item.client });
       body = t('ov.lostDayBody', { bonus: f.money(item.bonusCents), packages: item.packages, margin: f.money(item.marginCents), count: item.count });
-      action = <Link className={buttonClass('secondary', 'sm')} to="/hovership/week/$weekId" params={{ weekId: item.week }}>{t('ov.seeDay')}</Link>;
+      action = <Link className={buttonClass('secondary', 'sm')} to="/hovership/week/$weekId" params={{ weekId: item.week }} search={{ op: item.op }}>{t('ov.seeDay')}</Link>;
       break;
   }
   return (
