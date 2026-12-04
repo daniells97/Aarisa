@@ -18,7 +18,7 @@ export async function loadHistory(tx: Tx, actor: Actor, input: { from: string; t
   assertCan(actor, 'payroll.view');
   if (input.from > input.to) throw new RuleError('invalid_range');
   if (rangeTooLong(input.from, input.to)) throw new RuleError('range_too_long');
-  const ops = await listOperations(tx);
+  const ops = await listOperations(tx, { withClosed: true });
   const op = input.operation ? ops.find((o) => o.code === input.operation) : null;
   if (input.operation && !op) throw new RuleError('not_found');
 

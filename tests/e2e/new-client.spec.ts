@@ -42,5 +42,29 @@ test.describe('new client', () => {
     await expect(page).toHaveURL(/\/tforce\/today\?date=[\d-]+$/);
     await page.getByRole('navigation', { name: 'Contracts' }).getByRole('link', { name: 'E2E Parcel' }).click();
     await expect(page).toHaveURL(/op=e2e_parcel/);
+
+    // No work recorded yet, so besides closing it the owner can delete it, and its tab goes away.
+    await page.goto('/settings/rates?tab=clients');
+    await page.getByRole('region', { name: 'E2E Parcel' }).getByRole('button', { name: 'Close the E2E Parcel contract' }).click();
+    const closing = page.getByRole('dialog', { name: 'Close the E2E Parcel contract' });
+    await closing.getByRole('button', { name: 'Delete client' }).click();
+    await closing.getByRole('button', { name: 'Yes, delete' }).click();
+    await expect(page.getByRole('status')).toContainText('E2E Parcel deleted');
+    await expect(page.getByRole('region', { name: 'E2E Parcel' })).toHaveCount(0);
+  });
+
+  test('a client with work can only be closed, and can be reopened', async ({ page }) => {
+    await signInAs(page, 'owner', '/settings/rates?tab=clients');
+    const panel = page.getByRole('region', { name: 'T-Force' });
+    await panel.getByRole('button', { name: 'Close the T-Force contract' }).click();
+    const closing = page.getByRole('dialog', { name: 'Close the T-Force contract' });
+    await expect(closing.getByLabel('Last day of work')).toBeVisible();
+    await expect(closing.getByRole('button', { name: 'Delete client' })).toHaveCount(0);
+    await closing.getByRole('button', { name: 'Close contract' }).click();
+    await expect(page.getByRole('status')).toContainText('T-Force contract closed');
+    await expect(panel.locator('td').getByText(/Closed since/)).toBeVisible();
+    await panel.getByRole('button', { name: 'Reopen the T-Force contract' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Reopen' }).click();
+    await expect(page.getByRole('status')).toContainText('T-Force contract reopened');
   });
 });

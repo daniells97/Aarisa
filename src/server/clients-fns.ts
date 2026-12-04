@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-import { run } from './fn';
-import { createClientWithContract, removeContact, saveContact, saveLayout, updateClient, updateContractRules } from './clients';
+import { read, run } from './fn';
+import { closeContract, contractStatus, createClientWithContract, deleteContract, removeContact, reopenContract, saveContact, saveLayout, updateClient, updateContractRules } from './clients';
 
 const uuid = z.string().uuid();
 const text = (max: number) => z.string().max(max).nullable();
@@ -55,3 +55,19 @@ export const saveReportLayout = createServerFn({ method: 'POST' })
     })).min(1).max(60),
   }))
   .handler(({ data }) => run('setup.edit', async (tx, actor) => (await saveLayout(tx, actor, data.operationId, data.columns)).id));
+
+export const getContractStatus = createServerFn({ method: 'GET' })
+  .validator(z.object({ id: uuid }))
+  .handler(({ data }) => read('setup.edit', (tx, actor) => contractStatus(tx, actor, data.id)));
+
+export const closeContractFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: uuid, endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
+  .handler(({ data }) => run('setup.edit', async (tx, actor) => (await closeContract(tx, actor, data.id, data.endDate)).id));
+
+export const reopenContractFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: uuid }))
+  .handler(({ data }) => run('setup.edit', async (tx, actor) => (await reopenContract(tx, actor, data.id)).id));
+
+export const deleteContractFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: uuid }))
+  .handler(({ data }) => run('setup.edit', (tx, actor) => deleteContract(tx, actor, data.id)));

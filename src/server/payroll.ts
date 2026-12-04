@@ -206,7 +206,7 @@ export async function listRuns(tx: Tx, actor: Actor, now = new Date()) {
   assertCan(actor, 'payroll.view');
   const runs = [];
   const payCycles: Record<string, string> = {};
-  for (const op of await listOperations(tx)) {
+  for (const op of await listOperations(tx, { withClosed: true })) {
     const code = op.code;
     payCycles[code] = op.payCycle;
     const dates = await tx.selectDistinct({ date: workView.date }).from(workView).where(eq(workView.operationId, op.id));

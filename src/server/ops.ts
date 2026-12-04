@@ -20,8 +20,8 @@ export async function getOperationById(tx: Tx, id: string) {
 }
 
 /** Active contracts, oldest first. */
-export async function listOperations(tx: Tx) {
-  return (await tx.select().from(operations).where(eq(operations.active, true)).orderBy(asc(operations.createdAt), asc(operations.code)))
+export async function listOperations(tx: Tx, opts: { withClosed?: boolean } = {}) {
+  return (await tx.select().from(operations).where(opts.withClosed ? undefined : eq(operations.active, true)).orderBy(asc(operations.createdAt), asc(operations.code)))
     .map((op) => ({ ...op, payCycle: op.payCycle as PayCycle }));
 }
 
@@ -64,7 +64,9 @@ export async function lockedPeriodStarts(tx: Tx, operationId: string, from: stri
   return new Set(rows.filter((r) => r.status === 'approved' || r.status === 'paid').map((r) => r.start));
 }
 
-export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: string; payCycle: PayCycle }, date: string) {
+export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: string; payCycle: PayCycle; active?: boolean; endDate?: string | null }, date: string) {
+  // A closed contract takes no work after its last day (corrections up to that day still go in).
+  if (op.active === false && (!op.endDate || date > op.endDate)) throw new RuleError('contract_closed');
   const p = periodFor(op.cycleAnchor, op.payCycle, date);
   const locked = await lockedPeriodStarts(tx, op.id, p.start, p.end);
   if (locked.has(p.start)) throw new RuleError('period_locked');

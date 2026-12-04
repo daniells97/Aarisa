@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
 import type { getSetup } from '~/server/setup-fns';
-import { createClient, deleteClientContact, saveClient, saveClientContact, saveContractRules, saveReportLayout } from '~/server/clients-fns';
+import { closeContractFn, createClient, deleteClientContact, deleteContractFn, getContractStatus, reopenContractFn, saveClient, saveClientContact, saveContractRules, saveReportLayout } from '~/server/clients-fns';
 import { parseCsv } from '~/integrations/csv';
 import { Button, buttonClass } from './Button';
 import { Dialog } from './Dialog';
@@ -10,6 +10,8 @@ import { CheckField, FormError, SelectField, TextField } from './Field';
 import { Panel } from './Panel';
 import { Pill } from './Pill';
 import { useToast } from './Toast';
+import { useFormat } from './format';
+import { todayLA } from '~/domain/dates';
 
 // Clients, their contacts and the rules of each contract (stage 6a of the redesign): what used to be
 // written in code per client is set here.
@@ -62,10 +64,12 @@ export function ClientsTab({ clients, canEdit }: { clients: Client[]; canEdit: b
 
 function ClientPanel({ client, canEdit }: { client: Client; canEdit: boolean }) {
   const t = useT();
+  const f = useFormat();
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState<Contact | 'new' | null>(null);
   const [contract, setContract] = useState<Contract | null>(null);
   const [layoutOf, setLayoutOf] = useState<Contract | null>(null);
+  const [closing, setClosing] = useState<Contract | null>(null);
   const details = [client.legalName, client.taxId && `${t('cl.taxId')} ${client.taxId}`, client.billingAddress].filter(Boolean).join(' · ');
   return (
     <Panel title={client.displayName} id={`client-${client.code}`}
@@ -94,7 +98,7 @@ function ClientPanel({ client, canEdit }: { client: Client; canEdit: boolean }) 
       <ul className="hist-cards setup-cards phone-only">
         {client.contracts.map((o) => (
           <li key={o.id}>
-            <div className="hist-card-top"><strong>{o.name}</strong>{!o.active && <Pill tone="muted">{t('pill.inactive')}</Pill>}</div>
+            <div className="hist-card-top"><strong>{o.name}</strong>{!o.active && <Pill tone="muted">{o.endDate ? t('cl.closedSince', { date: f.date(o.endDate, { month: 'short', day: 'numeric', year: 'numeric' }) }) : t('pill.inactive')}</Pill>}</div>
             <dl className="card-figures">
               <div><dt>{t('cl.driverFrom')}</dt><dd>{t(`cl.source.${o.driverSource}`)}</dd></div>
               <div><dt>{t('cl.paidEvery')}</dt><dd>{t(`cl.cycle.${o.payCycle}`)}</dd></div>
@@ -106,6 +110,7 @@ function ClientPanel({ client, canEdit }: { client: Client; canEdit: boolean }) 
               <span className="card-actions">
                 <Button aria-label={t('cl.rulesNamed', { name: o.name })} onClick={() => setContract(o)}>{t('cl.rules')}</Button>
                 <Button aria-label={t('lay.titleNamed', { name: o.name })} onClick={() => setLayoutOf(o)}>{o.layout.length ? t('lay.button') : t('lay.set')}</Button>
+                <Button aria-label={t(o.active ? 'cl.closeNamed' : 'cl.reopenNamed', { name: o.name })} onClick={() => setClosing(o)}>{t(o.active ? 'cl.close' : 'cl.reopen')}</Button>
               </span>
             )}
           </li>
@@ -123,7 +128,7 @@ function ClientPanel({ client, canEdit }: { client: Client; canEdit: boolean }) 
           <tbody>
             {client.contracts.map((o) => (
               <tr key={o.id}>
-                <td><strong>{o.name}</strong>{!o.active && <> <Pill tone="muted">{t('pill.inactive')}</Pill></>}</td>
+                <td><strong>{o.name}</strong>{!o.active && <> <Pill tone="muted">{o.endDate ? t('cl.closedSince', { date: f.date(o.endDate, { month: 'short', day: 'numeric', year: 'numeric' }) }) : t('pill.inactive')}</Pill></>}</td>
                 <td>{t(`cl.source.${o.driverSource}`)}</td>
                 <td>{t(`cl.cycle.${o.payCycle}`)}</td>
                 <td className="r num">{t('cl.days', { n: o.paymentTermsDays })}</td>
@@ -134,6 +139,7 @@ function ClientPanel({ client, canEdit }: { client: Client; canEdit: boolean }) 
                     <span className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
                       <Button size="sm" aria-label={t('cl.rulesNamed', { name: o.name })} onClick={() => setContract(o)}>{t('cl.rules')}</Button>
                       <Button size="sm" aria-label={t('lay.titleNamed', { name: o.name })} onClick={() => setLayoutOf(o)}>{o.layout.length ? t('lay.button') : t('lay.set')}</Button>
+                      <Button size="sm" aria-label={t(o.active ? 'cl.closeNamed' : 'cl.reopenNamed', { name: o.name })} onClick={() => setClosing(o)}>{t(o.active ? 'cl.close' : 'cl.reopen')}</Button>
                     </span>
                   </td>
                 )}
@@ -187,6 +193,7 @@ function ClientPanel({ client, canEdit }: { client: Client; canEdit: boolean }) 
       {editing && <ClientDialog client={client} onClose={() => setEditing(false)} />}
       {contact && <ContactDialog clientId={client.id} contact={contact === 'new' ? null : contact} onClose={() => setContact(null)} />}
       {contract && <RulesDialog contract={contract} onClose={() => setContract(null)} />}
+      {closing && <CloseDialog contract={closing} onClose={() => setClosing(null)} />}
       {layoutOf && <LayoutDialog contract={layoutOf} onClose={() => setLayoutOf(null)} />}
     </Panel>
   );
@@ -241,6 +248,77 @@ function ContactDialog({ clientId, contact, onClose }: { clientId: string; conta
             <Button type="submit" variant="primary" disabled={busy}>{t('cl.save')}</Button>
           </div>
         </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * Close a contract after its last day, open it again, or delete it when it never had work
+ * (client request, Dec 4 2026). Says first what stays open: unpaid payroll and money still owed.
+ */
+function CloseDialog({ contract, onClose }: { contract: Contract; onClose: () => void }) {
+  const t = useT();
+  const f = useFormat();
+  const { save, error, busy } = useSave();
+  const today = todayLA();
+  const [end, setEnd] = useState(today);
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof getContractStatus>> | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => { void getContractStatus({ data: { id: contract.id } }).then(setStatus); }, [contract.id]);
+  if (!contract.active) {
+    return (
+      <Dialog open onClose={onClose} title={t('cl.reopenNamed', { name: contract.name })}>
+        <div className="stack">
+          <p style={{ margin: 0 }}>{t('cl.reopenBody', { name: contract.name })}</p>
+          <FormError>{error}</FormError>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <Button onClick={onClose}>{t('common.cancel')}</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void save(() => reopenContractFn({ data: { id: contract.id } }), t('cl.reopened', { name: contract.name }), onClose)}>{t('cl.reopen')}</Button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void save(() => closeContractFn({ data: { id: contract.id, endDate: end } }), t('cl.closed', { name: contract.name }), onClose);
+  };
+  return (
+    <Dialog open onClose={onClose} title={t('cl.closeNamed', { name: contract.name })}>
+      <form className="stack" onSubmit={submit}>
+        <p className="muted" style={{ margin: 0 }}>{t('cl.closeBody')}</p>
+        {status && (status.unpaidRuns > 0 || status.owedCents > 0) && (
+          <div className="notice" role="note">
+            <strong>{t('cl.stillOpen')}</strong>
+            <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+              {status.unpaidRuns > 0 && <li>{t(status.unpaidRuns === 1 ? 'cl.unpaidRunsOne' : 'cl.unpaidRuns', { count: status.unpaidRuns })}</li>}
+              {status.owedCents > 0 && <li>{t('cl.owed', { amount: f.money(status.owedCents) })}</li>}
+            </ul>
+          </div>
+        )}
+        <TextField label={t('cl.lastDay')} type="date" required max={today} value={end} onChange={(e) => setEnd(e.target.value)} hint={t('cl.lastDayHint')} />
+        <FormError>{error}</FormError>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button type="submit" variant="primary" disabled={busy || !end || end > today}>{t('cl.close')}</Button>
+        </div>
+        {status && !status.hasData && (
+          <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+            <p className="muted" style={{ margin: 0 }}>{t('cl.deleteHint')}</p>
+            {confirmDelete ? (
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <span style={{ flex: 1 }}>{t('cl.deleteSure', { name: contract.name })}</span>
+                <Button onClick={() => setConfirmDelete(false)}>{t('common.cancel')}</Button>
+                <Button variant="danger" disabled={busy} onClick={() => void save(() => deleteContractFn({ data: { id: contract.id } }), t('cl.deleted', { name: contract.name }), onClose)}>{t('cl.deleteYes')}</Button>
+              </div>
+            ) : (
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <Button variant="danger" onClick={() => setConfirmDelete(true)}>{t('cl.delete')}</Button>
+              </div>
+            )}
+          </div>
+        )}
       </form>
     </Dialog>
   );

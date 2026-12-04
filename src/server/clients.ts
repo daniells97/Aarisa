@@ -1,11 +1,18 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { clientContacts, clients, operations, rates, reportLayoutColumns, reportLayouts, revenueTypes, serviceTiers, serviceTypes } from '~/db/schema';
+import {
+  clientContacts, clients, dayListSends, driverClientCodes, driverUsualSortCodes, exceptions, extraJobs, operations, otherRevenues, payPeriods, paymentsReceived,
+  rateAgreements, rates, reportImports, reportLayoutColumns, reportLayouts, revenueTypes, routeExecutions, routeOwnerships, routeUsualSortCodes, routes,
+  serviceTiers, serviceTypes, settlementLines, sortCodes, workRecords,
+} from '~/db/schema';
+import { todayLA } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
 import { audit, type AuditEntry } from './audit';
 import { RuleError } from './errors';
-import { refreshWeeklyLines } from './settlements';
+import { getOperationById } from './ops';
+import { listRuns } from './payroll';
+import { loadSettlements, refreshWeeklyLines } from './settlements';
 import { serviceCode } from './setup';
 
 // Clients, their contacts and the rules of each contract (stage 6a of the redesign, docs/db-model.md §2.2).
@@ -41,7 +48,7 @@ export async function loadClients(tx: Tx, actor: Actor) {
       contacts: contacts.filter((x) => x.clientId === c.id).map((x) => ({ id: x.id, role: x.role, fullName: x.fullName, email: x.email, phone: x.phone, isPrimary: x.isPrimary })),
       contracts: ops.filter((o) => o.clientId === c.id).map((o) => ({
         id: o.id, code: o.code, name: o.name, driverSource: o.driverSource, payCycle: o.payCycle, paymentTermsDays: o.paymentTermsDays,
-        blocksPayrollOnExceptions: o.blocksPayrollOnExceptions, lowQuantityThresholdBp: o.lowQuantityThresholdBp, active: o.active,
+        blocksPayrollOnExceptions: o.blocksPayrollOnExceptions, lowQuantityThresholdBp: o.lowQuantityThresholdBp, active: o.active, endDate: o.endDate,
         weeklySettlementKind: o.weeklySettlementKind,
         // How its report is read, and the report services a quantity column can count for.
         layout: layoutCols.filter((col) => layouts.find((l) => l.id === col.layoutId)?.operationId === o.id).map((col) => ({
@@ -248,4 +255,101 @@ export async function saveLayout(tx: Tx, actor: Actor, operationId: string, colu
   }
   await audit(tx, trail);
   return layout!;
+}
+
+// ---------- closing, reopening and deleting a contract (client request, Dec 4 2026) ----------
+
+/** Anything that happened under a contract: once there is, it can be closed but never deleted. */
+async function contractHasData(tx: Tx, opId: string) {
+  const byOp = [routeExecutions, reportImports, otherRevenues, exceptions, payPeriods, settlementLines, paymentsReceived, dayListSends] as const;
+  for (const t of byOp) {
+    if ((await tx.select({ x: sql`1` }).from(t).where(eq(t.operationId, opId)).limit(1)).length) return true;
+  }
+  const svc = (await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.operationId, opId))).map((s) => s.id);
+  if (svc.length) {
+    if ((await tx.select({ x: sql`1` }).from(extraJobs).where(inArray(extraJobs.serviceTypeId, svc)).limit(1)).length) return true;
+    if ((await tx.select({ x: sql`1` }).from(workRecords).where(inArray(workRecords.serviceTypeId, svc)).limit(1)).length) return true;
+  }
+  return false;
+}
+
+/** What closing a contract leaves open: payroll not paid yet and money the client still owes. */
+export async function contractStatus(tx: Tx, actor: Actor, id: string) {
+  assertCan(actor, 'setup.edit');
+  const op = await getOperationById(tx, id);
+  const runs = (await listRuns(tx, actor)).runs.filter((r) => r.operation === op.code && r.status !== 'paid' && r.payCents > 0);
+  const owed = (await loadSettlements(tx, actor, todayLA())).lines.filter((l) => l.operation === op.code && (l.missingCents ?? 0) > 0);
+  return {
+    hasData: await contractHasData(tx, id),
+    unpaidRuns: runs.length,
+    owedCents: owed.reduce((s, l) => s + (l.missingCents ?? 0), 0),
+  };
+}
+
+/**
+ * Closes a contract after its last day of work: it leaves the daily screens, the menu and the overview, and
+ * no work can be recorded after that day. Its history, payroll and settlements stay. Owner only, audited.
+ */
+export async function closeContract(tx: Tx, actor: Actor, id: string, endDate: string) {
+  assertCan(actor, 'setup.edit');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate > todayLA()) throw new RuleError('invalid_date');
+  const before = await getOperationById(tx, id);
+  if (!before.active) throw new RuleError('contract_closed');
+  const [after] = await tx.update(operations).set({ active: false, endDate, updatedAt: new Date() }).where(eq(operations.id, id)).returning();
+  await audit(tx, { table: 'operations', recordId: id, action: 'update', before, after, userId: actor.userId, source: actor.source });
+  return after!;
+}
+
+/** Opens a closed contract again, as it was. */
+export async function reopenContract(tx: Tx, actor: Actor, id: string) {
+  assertCan(actor, 'setup.edit');
+  const before = await getOperationById(tx, id);
+  if (before.active) return before;
+  const [after] = await tx.update(operations).set({ active: true, endDate: null, updatedAt: new Date() }).where(eq(operations.id, id)).returning();
+  await audit(tx, { table: 'operations', recordId: id, action: 'update', before, after, userId: actor.userId, source: actor.source });
+  return after!;
+}
+
+/**
+ * Deletes a contract that never had any work, with its setup (services, rates, layout, codes, routes); the
+ * client goes too when it has no other contract. Every row removed is written to the audit log.
+ */
+export async function deleteContract(tx: Tx, actor: Actor, id: string) {
+  assertCan(actor, 'setup.edit');
+  const op = await getOperationById(tx, id);
+  if (await contractHasData(tx, id)) throw new RuleError('contract_has_data');
+  const log: AuditEntry[] = [];
+  const gone = (table: string, rows: Record<string, unknown>[]) => {
+    for (const r of rows) log.push({ table, recordId: String(r.id ?? r.sortCodeId ?? r.routeId), action: 'delete', before: r, userId: actor.userId, source: actor.source });
+  };
+  const routeIds = (await tx.select({ id: routes.id }).from(routes).where(eq(routes.operationId, id))).map((r) => r.id);
+  const sortIds = (await tx.select({ id: sortCodes.id }).from(sortCodes).where(eq(sortCodes.operationId, id))).map((r) => r.id);
+  const svcIds = (await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.operationId, id))).map((r) => r.id);
+  const layoutIds = (await tx.select({ id: reportLayouts.id }).from(reportLayouts).where(eq(reportLayouts.operationId, id))).map((r) => r.id);
+  if (routeIds.length) {
+    gone('route_ownerships', await tx.delete(routeOwnerships).where(inArray(routeOwnerships.routeId, routeIds)).returning());
+    gone('route_usual_sort_codes', await tx.delete(routeUsualSortCodes).where(inArray(routeUsualSortCodes.routeId, routeIds)).returning());
+  }
+  if (sortIds.length) {
+    gone('route_usual_sort_codes', await tx.delete(routeUsualSortCodes).where(inArray(routeUsualSortCodes.sortCodeId, sortIds)).returning());
+    gone('driver_usual_sort_codes', await tx.delete(driverUsualSortCodes).where(inArray(driverUsualSortCodes.sortCodeId, sortIds)).returning());
+  }
+  gone('driver_client_codes', await tx.delete(driverClientCodes).where(eq(driverClientCodes.operationId, id)).returning());
+  gone('routes', await tx.delete(routes).where(eq(routes.operationId, id)).returning());
+  gone('sort_codes', await tx.delete(sortCodes).where(eq(sortCodes.operationId, id)).returning());
+  if (layoutIds.length) gone('report_layout_columns', await tx.delete(reportLayoutColumns).where(inArray(reportLayoutColumns.layoutId, layoutIds)).returning());
+  gone('report_layouts', await tx.delete(reportLayouts).where(eq(reportLayouts.operationId, id)).returning());
+  if (svcIds.length) gone('rates', await tx.delete(rates).where(inArray(rates.serviceTypeId, svcIds)).returning());
+  gone('rate_agreements', await tx.delete(rateAgreements).where(eq(rateAgreements.operationId, id)).returning());
+  if (svcIds.length) gone('service_tiers', await tx.delete(serviceTiers).where(inArray(serviceTiers.serviceTypeId, svcIds)).returning());
+  gone('revenue_types', await tx.delete(revenueTypes).where(eq(revenueTypes.operationId, id)).returning());
+  gone('service_types', await tx.delete(serviceTypes).where(eq(serviceTypes.operationId, id)).returning());
+  gone('operations', await tx.delete(operations).where(eq(operations.id, id)).returning());
+  const others = await tx.select({ id: operations.id }).from(operations).where(eq(operations.clientId, op.clientId));
+  if (!others.length) {
+    gone('client_contacts', await tx.delete(clientContacts).where(eq(clientContacts.clientId, op.clientId)).returning());
+    gone('clients', await tx.delete(clients).where(eq(clients.id, op.clientId)).returning());
+  }
+  await audit(tx, log);
+  return { operation: op.code, clientDeleted: !others.length };
 }
