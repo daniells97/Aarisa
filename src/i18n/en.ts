@@ -1316,6 +1316,8 @@ export const en = {
   "hi.gridTooLong": "Day by day shows for periods up to 2 months. Pick a week, a month or a shorter range.",
   "hi.gridHint": "Each cell: driver code and pieces that day.",
   "hi.gridNoCode": "No code",
+  "hi.daysMore": "See all ({count})",
+  "hi.daysLess": "See less",
   "hi.byPerson": "By person",
   "hi.driverCodes": "Drivers",
   "hi.routes": "Routes",

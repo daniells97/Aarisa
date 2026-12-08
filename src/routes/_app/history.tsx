@@ -30,6 +30,8 @@ const DAY_TONE = { confirmed: 'ok', proposed: 'waiting', off: 'bad', no_driver: 
 // "Day by day" sorts by any column (client request, Dec 3 2026); tapping the same title again reverses it.
 type DayKey = 'date' | 'contract' | 'code' | 'person' | 'routes' | 'pieces' | 'status';
 const DAY_KEYS: DayKey[] = ['date', 'contract', 'code', 'person', 'routes', 'pieces', 'status'];
+/** Lines of Day by day shown before "See more". */
+const FEW_DAYS = 10;
 const STATUS_ORDER = { confirmed: 0, proposed: 1, no_driver: 2, off: 3 } as const;
 
 function DaySortTh({ label, k, sort, choose, right }: { label: string; k: DayKey; sort: { key: DayKey; desc: boolean }; choose: (k: DayKey) => void; right?: boolean }) {
@@ -62,6 +64,7 @@ function HistoryPage() {
   const s = Route.useSearch();
   const [daySort, setDaySort] = useState<{ key: DayKey; desc: boolean }>({ key: 'date', desc: false });
   const [personView, setPersonView] = useState<'summary' | 'grid'>('summary');
+  const [allDays, setAllDays] = useState(false);
   const chooseDay = (k: DayKey) => setDaySort((x) => (x.key === k ? { key: k, desc: !x.desc } : { key: k, desc: k === 'pieces' }));
   const navigate = useNavigate({ from: '/history' });
   const period: HistoryPeriod = s.period ?? 'week';
@@ -96,6 +99,8 @@ function HistoryPage() {
     return (daySort.desc ? -c : c) || a.date.localeCompare(b.date);
   });
   const dayLabels: Record<DayKey, string> = { date: t('hi.date'), contract: t('hi.contract'), code: t('td.route'), person: t('hi.person'), routes: t('hi.routes'), pieces: t('hi.pieces'), status: t('td.status') };
+  // A long period shows the first lines; "See more" opens the rest, so extra jobs, loans and notes stay close (Dec 8 2026).
+  const shownDays = allDays ? dayRows : dayRows.slice(0, FEW_DAYS);
 
   return (
     <>
@@ -209,7 +214,7 @@ function HistoryPage() {
             <table>
               <thead><tr>{DAY_KEYS.map((k) => <DaySortTh key={k} k={k} label={dayLabels[k]} sort={daySort} choose={chooseDay} right={k === 'pieces'} />)}</tr></thead>
               <tbody>
-                {dayRows.map((r) => (
+                {shownDays.map((r) => (
                   <tr key={r.id}>
                     <td className="num">{f.date(r.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
                     <td>{clientName(r.operation)}</td>
@@ -235,7 +240,7 @@ function HistoryPage() {
             </label>
           </div>
           <ul className="hist-cards phone-only">
-            {dayRows.map((r) => (
+            {shownDays.map((r) => (
               <li key={r.id}>
                 <div className="hist-card-top">
                   <span className="muted num">{shortDay(r.date)} · {clientName(r.operation)}</span>
@@ -252,6 +257,13 @@ function HistoryPage() {
             ))}
           </ul>
           </>
+        )}
+        {dayRows.length > FEW_DAYS && (
+          <div className="panel-body" style={{ paddingTop: 12 }}>
+            <button type="button" className={buttonClass('secondary', 'sm')} aria-expanded={allDays} onClick={() => setAllDays((v) => !v)}>
+              {allDays ? t('hi.daysLess') : t('hi.daysMore', { count: dayRows.length })}
+            </button>
+          </div>
         )}
         {data.truncated && <p className="panel-body muted" style={{ margin: 0 }}>{t('hi.truncated')}</p>}
       </Panel>

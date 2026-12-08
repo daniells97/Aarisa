@@ -1318,6 +1318,8 @@ export const es: Record<MessageKey, string> = {
   "hi.gridTooLong": "El día a día se ve en periodos de hasta 2 meses. Elige una semana, un mes o un rango más corto.",
   "hi.gridHint": "Cada celda: código de driver y piezas del día.",
   "hi.gridNoCode": "Sin código",
+  "hi.daysMore": "Ver todas ({count})",
+  "hi.daysLess": "Ver menos",
   "hi.byPerson": "Por persona",
   "hi.driverCodes": "Drivers",
   "hi.routes": "Rutas",
