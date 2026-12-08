@@ -6,6 +6,7 @@ import { addDays, weekStart } from '~/domain/dates';
 import { getTforceWeek, uploadTforceReport } from '~/server/tforce-fns';
 import type { ImportOutcome } from '~/server/imports';
 import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
+import { ReviewTabs } from '~/ui/ReviewTabs';
 import { ExceptionCard, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
 
 type Week = Awaited<ReturnType<typeof getTforceWeek>>;
@@ -85,6 +86,7 @@ function WeeklyCheck() {
               : <Link className={buttonClass('primary')} to="/payroll/$runId" params={{ runId: week.runId }}>{t('wk.approve')}</Link>)}
           </div>
         } />
+      <ReviewTabs start={week.week.start} version={week} />
       <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label={t('wk.upload')} />
       {error && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{error}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('wk.locked')}</p>}

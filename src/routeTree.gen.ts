@@ -32,6 +32,7 @@ import { Route as AppHovershipIndexRouteImport } from './routes/_app/hovership/i
 import { Route as AppHovershipTodayRouteImport } from './routes/_app/hovership/today'
 import { Route as AppPayrollIndexRouteImport } from './routes/_app/payroll/index'
 import { Route as AppPayrollRunIdRouteImport } from './routes/_app/payroll/$runId'
+import { Route as AppReviewsIndexRouteImport } from './routes/_app/reviews/index'
 import { Route as AppSettingsAuditRouteImport } from './routes/_app/settings/audit'
 import { Route as AppSettingsRatesRouteImport } from './routes/_app/settings/rates'
 import { Route as AppSettingsTeamRouteImport } from './routes/_app/settings/team'
@@ -163,6 +164,11 @@ const AppPayrollIndexRoute = AppPayrollIndexRouteImport.update({
 const AppPayrollRunIdRoute = AppPayrollRunIdRouteImport.update({
   id: '/payroll/$runId',
   path: '/payroll/$runId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReviewsIndexRoute = AppReviewsIndexRouteImport.update({
+  id: '/reviews/',
+  path: '/reviews/',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsAuditRoute = AppSettingsAuditRouteImport.update({
@@ -299,6 +305,7 @@ export interface FileRoutesByFullPath {
   '/extra-jobs/': typeof AppExtraJobsIndexRoute
   '/hovership/': typeof AppHovershipIndexRoute
   '/payroll/': typeof AppPayrollIndexRoute
+  '/reviews/': typeof AppReviewsIndexRoute
   '/settlements/': typeof AppSettlementsIndexRoute
   '/hovership/week/$weekId': typeof AppHovershipWeekWeekIdRoute
   '/settlements/claim/$lineId': typeof AppSettlementsClaimLineIdRoute
@@ -341,6 +348,7 @@ export interface FileRoutesByTo {
   '/extra-jobs': typeof AppExtraJobsIndexRoute
   '/hovership': typeof AppHovershipIndexRoute
   '/payroll': typeof AppPayrollIndexRoute
+  '/reviews': typeof AppReviewsIndexRoute
   '/settlements': typeof AppSettlementsIndexRoute
   '/hovership/week/$weekId': typeof AppHovershipWeekWeekIdRoute
   '/settlements/claim/$lineId': typeof AppSettlementsClaimLineIdRoute
@@ -385,6 +393,7 @@ export interface FileRoutesById {
   '/_app/extra-jobs/': typeof AppExtraJobsIndexRoute
   '/_app/hovership/': typeof AppHovershipIndexRoute
   '/_app/payroll/': typeof AppPayrollIndexRoute
+  '/_app/reviews/': typeof AppReviewsIndexRoute
   '/_app/settlements/': typeof AppSettlementsIndexRoute
   '/_app/hovership/week/$weekId': typeof AppHovershipWeekWeekIdRoute
   '/_app/settlements/claim/$lineId': typeof AppSettlementsClaimLineIdRoute
@@ -429,6 +438,7 @@ export interface FileRouteTypes {
     | '/extra-jobs/'
     | '/hovership/'
     | '/payroll/'
+    | '/reviews/'
     | '/settlements/'
     | '/hovership/week/$weekId'
     | '/settlements/claim/$lineId'
@@ -471,6 +481,7 @@ export interface FileRouteTypes {
     | '/extra-jobs'
     | '/hovership'
     | '/payroll'
+    | '/reviews'
     | '/settlements'
     | '/hovership/week/$weekId'
     | '/settlements/claim/$lineId'
@@ -514,6 +525,7 @@ export interface FileRouteTypes {
     | '/_app/extra-jobs/'
     | '/_app/hovership/'
     | '/_app/payroll/'
+    | '/_app/reviews/'
     | '/_app/settlements/'
     | '/_app/hovership/week/$weekId'
     | '/_app/settlements/claim/$lineId'
@@ -706,6 +718,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPayrollRunIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/reviews/': {
+      id: '/_app/reviews/'
+      path: '/reviews'
+      fullPath: '/reviews/'
+      preLoaderRoute: typeof AppReviewsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/audit': {
       id: '/_app/settings/audit'
       path: '/settings/audit'
@@ -853,6 +872,7 @@ interface AppRouteChildren {
   AppExtraJobsIndexRoute: typeof AppExtraJobsIndexRoute
   AppHovershipIndexRoute: typeof AppHovershipIndexRoute
   AppPayrollIndexRoute: typeof AppPayrollIndexRoute
+  AppReviewsIndexRoute: typeof AppReviewsIndexRoute
   AppSettlementsIndexRoute: typeof AppSettlementsIndexRoute
   AppHovershipWeekWeekIdRoute: typeof AppHovershipWeekWeekIdRoute
   AppSettlementsClaimLineIdRoute: typeof AppSettlementsClaimLineIdRoute
@@ -878,6 +898,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppExtraJobsIndexRoute: AppExtraJobsIndexRoute,
   AppHovershipIndexRoute: AppHovershipIndexRoute,
   AppPayrollIndexRoute: AppPayrollIndexRoute,
+  AppReviewsIndexRoute: AppReviewsIndexRoute,
   AppSettlementsIndexRoute: AppSettlementsIndexRoute,
   AppHovershipWeekWeekIdRoute: AppHovershipWeekWeekIdRoute,
   AppSettlementsClaimLineIdRoute: AppSettlementsClaimLineIdRoute,

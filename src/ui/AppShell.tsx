@@ -16,25 +16,6 @@ interface NavItem { to: string; label: MessageKey; icon: IconName; show?: (r: Ro
 interface NavGroup { label?: MessageKey; title?: string; items: NavItem[] }
 export interface ShellOperation { code: string; name: string; driverSource: 'report_code' | 'daily_list' }
 
-/**
- * One menu group per contract, with the screens its driver source needs (stage 6c): the daily list and
- * weekly check when Aarisa's list names the driver, the weekly report when the client's report does.
- * The first contract of each kind keeps the plain address; others add ?op=<code>.
- */
-function operationGroups(ops: ShellOperation[]): NavGroup[] {
-  const firstOf = (src: ShellOperation['driverSource']) => ops.find((o) => o.driverSource === src)?.code;
-  return ops.map((o) => {
-    const op = o.code === firstOf(o.driverSource) ? undefined : o.code;
-    return {
-      title: o.name,
-      items: o.driverSource === 'daily_list'
-        // Today's drivers is one item at the top, with a tab per client inside (client request, Dec 4 2026).
-        ? [{ to: '/tforce/week', label: 'nav.weeklyCheck' as const, icon: 'swap' as const, op }]
-        : [{ to: '/hovership', label: 'nav.weeklyReport' as const, icon: 'file' as const, op }],
-    };
-  });
-}
-
 const fixedGroups: NavGroup[] = [
   { label: 'nav.group.money', items: [
     { to: '/payroll', label: 'nav.payroll', icon: 'cash' },
@@ -64,7 +45,8 @@ function initials(name: string) {
 function isActive(path: string, to: string) {
   if (to === '/') return path === '/';
   // Today's drivers is one item for both tabs; the weekly report (/hovership) isn't lit on its Hovership tab.
-  if (to === '/hovership' && path.startsWith('/hovership/today')) return false;
+  // Reports and weekly check is one item for every client's week (client request, Dec 8 2026).
+  if (to === '/reviews') return path.startsWith('/reviews') || path.startsWith('/tforce/week') || path.startsWith('/hovership/week') || path === '/hovership';
   if (to === '/tforce/today' && path.startsWith('/hovership/today')) return true;
   return path === to || path.startsWith(`${to}/`);
 }
@@ -73,8 +55,8 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
   const t = useT();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const currentOp = useRouterState({ select: (s) => (s.location.search as { op?: string }).op });
-  const groups: NavGroup[] = [{ items: [{ to: '/tforce/today', label: 'nav.todayDrivers', icon: 'calendar' }, { to: '/', label: 'nav.overview', icon: 'home' }, { to: '/history', label: 'nav.history', icon: 'chart' }] }, ...operationGroups(operations), ...fixedGroups];
-  const active = (i: NavItem) => isActive(path, i.to) && (i.op ?? undefined) === (currentOp ?? undefined);
+  const groups: NavGroup[] = [{ items: [{ to: '/tforce/today', label: 'nav.todayDrivers', icon: 'calendar' }, { to: '/', label: 'nav.overview', icon: 'home' }, { to: '/reviews', label: 'nav.reviews', icon: 'swap' }, { to: '/history', label: 'nav.history', icon: 'chart' }] }, ...fixedGroups];
+  const active = (i: NavItem) => isActive(path, i.to) && (i.to === '/reviews' || (i.op ?? undefined) === (currentOp ?? undefined));
   const [menuOpen, setMenuOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [notesFor, setNotesFor] = useState<{ id: string; name: string }[] | null>(null);

@@ -4,6 +4,10 @@ import { todayLA } from '~/domain/dates';
 import { db } from '~/db/client';
 import { requireSignedIn } from './auth';
 import { read, run } from './fn';
+import { loadReviewSummary } from './reviews';
+import { overviewOrder } from './overview';
+import { listOperations } from './ops';
+import { latestHovershipWeek } from './hovership';
 import { importTforce, latestTforceWeek, loadTforceWeek, resolveNoPiecesWeek, resolveTforceException } from './tforce';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -16,6 +20,23 @@ export const getDefaultTforceWeek = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     await requireSignedIn();
     return db().transaction((tx) => latestTforceWeek(tx, todayLA(), data?.operation));
+  });
+
+/** Reports and weekly check: what each client still needs this week (one line per client). */
+export const getReviewSummary = createServerFn({ method: 'GET' })
+  .validator(z.object({ start: isoDate }))
+  .handler(({ data }) => read('payroll.view', (tx, actor) => loadReviewSummary(tx, actor, data.start)));
+
+/** Where Reports and weekly check opens: the first client's latest week with data. */
+export const getDefaultReview = createServerFn({ method: 'GET' })
+  .handler(async () => {
+    await requireSignedIn();
+    return db().transaction(async (tx) => {
+      const [first] = overviewOrder(await listOperations(tx));
+      if (!first) return null;
+      const weekId = first.driverSource === 'daily_list' ? await latestTforceWeek(tx, todayLA(), first.code) : await latestHovershipWeek(tx, todayLA(), first.code);
+      return { kind: first.driverSource, weekId, op: first.op };
+    });
   });
 
 export const getTforceWeek = createServerFn({ method: 'GET' })

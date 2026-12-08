@@ -11,6 +11,8 @@ import {
   buttonClass, centsToInput, parseAmount, useFormat, useToast,
 } from '~/ui';
 
+import { ReviewTabs } from '~/ui/ReviewTabs';
+
 type Week = Awaited<ReturnType<typeof getHovershipWeek>>;
 
 export const Route = createFileRoute('/_app/hovership/week/$weekId')({
@@ -86,6 +88,7 @@ function HovershipWeek() {
           </div>
         }
       />
+      <ReviewTabs start={week.week.start} version={week} />
       <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label={t('hs.upload')} />
       {uploadError && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{uploadError}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('hs.locked')}</p>}

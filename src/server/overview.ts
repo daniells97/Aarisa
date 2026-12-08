@@ -47,7 +47,7 @@ const previousMonth = (month: string) => addDays(`${month}-01`, -1).slice(0, 7);
 export type OverviewPeriod = { week?: string; month?: string };
 
 /** Clients in the order of the daily tabs: the first daily-list one, the first report one, then the rest as added. */
-function overviewOrder<T extends { code: string; driverSource: string }>(ops: T[]) {
+export function overviewOrder<T extends { code: string; driverSource: string }>(ops: T[]) {
   const firstList = ops.find((o) => o.driverSource === 'daily_list')?.code;
   const firstReport = ops.find((o) => o.driverSource === 'report_code')?.code;
   const rank = (o: T) => (o.code === firstList ? 0 : o.code === firstReport ? 1 : 2);
