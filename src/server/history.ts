@@ -75,11 +75,21 @@ export async function loadHistory(tx: Tx, actor: Actor, input: { from: string; t
     ...who(e), rawName: e.rawName, sortCodes: ran.get(e.id) ?? [], pieces: pieces.get(e.id) ?? null, status: dayStatus(e),
   }));
 
-  const byPerson = new Map<string, { key: string; driverId: string | null; name: string; days: number; pieces: number; driverCodes: Set<string>; sortCodes: Map<string, number> }>();
+  type Cell = { code: string | null; operation: string; pieces: number | null; status: string };
+  const byPerson = new Map<string, { key: string; driverId: string | null; name: string; days: number; pieces: number; driverCodes: Set<string>; sortCodes: Map<string, number>; byDay: Record<string, Cell[]> }>();
+  // Each person's days, for the person-by-day grid (client request, Dec 8 2026); days they didn't run show too.
+  const cellsOf = new Map<string, Record<string, Cell[]>>();
+  for (const r of rows) {
+    if (!r.name) continue;
+    const key = r.driverId ?? r.name;
+    const days = cellsOf.get(key) ?? {};
+    (days[r.date] ??= []).push({ code: r.driverCode, operation: r.operation, pieces: r.pieces, status: r.status });
+    cellsOf.set(key, days);
+  }
   for (const r of rows) {
     if (!r.name || r.status === 'off') continue; // days worked only
     const key = r.driverId ?? r.name;
-    const p = byPerson.get(key) ?? { key, driverId: r.driverId, name: r.name, days: 0, pieces: 0, driverCodes: new Set(), sortCodes: new Map() };
+    const p = byPerson.get(key) ?? { key, driverId: r.driverId, name: r.name, days: 0, pieces: 0, driverCodes: new Set(), sortCodes: new Map(), byDay: cellsOf.get(key) ?? {} };
     p.days++; p.pieces += r.pieces ?? 0;
     if (r.driverCode) p.driverCodes.add(r.driverCode);
     for (const s of r.sortCodes) p.sortCodes.set(s, (p.sortCodes.get(s) ?? 0) + 1);
@@ -121,7 +131,7 @@ export async function loadHistory(tx: Tx, actor: Actor, input: { from: string; t
     notes: notes.map(({ n, author }) => laDate(n.createdAt) >= input.from && laDate(n.createdAt) <= input.to ? { id: n.id, date: laDate(n.createdAt), driverId: n.driverId, name: personName.get(n.driverId) ?? '', body: n.body, author, resolved: !!n.resolvedAt } : null).filter((x) => x !== null),
     totals: { days: rows.filter((r) => r.name).length, people: byPerson.size, pieces: rows.reduce((s, r) => s + (r.pieces ?? 0), 0) },
     byPerson: [...byPerson.values()].map((p) => ({
-      key: p.key, driverId: p.driverId, name: p.name, days: p.days, pieces: p.pieces, driverCodes: [...p.driverCodes].sort(),
+      key: p.key, driverId: p.driverId, name: p.name, days: p.days, pieces: p.pieces, driverCodes: [...p.driverCodes].sort(), byDay: p.byDay,
       sortCodes: [...p.sortCodes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([code, n]) => ({ code, days: n })),
     })).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name)),
     rows: opts.allRows ? rows.slice().reverse() : rows.slice().reverse().slice(0, MAX_ROWS),

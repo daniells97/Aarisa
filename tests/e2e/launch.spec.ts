@@ -121,3 +121,16 @@ test('tapping a status switches it, with Undo: drivers (Active / Inactive) and T
   // Nobody can pause themselves.
   await expect(page.getByRole('button', { name: /Aaron Fitzpatrick can sign in/ })).toHaveCount(0);
 });
+
+test('History by person, day by day: a row a person, a column a day, each cell the driver code and pieces', async ({ page }) => {
+  await signInAs(page, 'owner', '/history?date=2026-06-16');
+  const panel = page.getByRole('region', { name: 'By person' });
+  await panel.getByRole('button', { name: 'Day by day' }).click();
+  await expect(panel.getByRole('button', { name: 'Day by day' })).toHaveAttribute('aria-pressed', 'true');
+  const grid = panel.getByRole('table', { name: 'Each person by day: driver code and pieces' });
+  await expect(grid.locator('thead th')).toHaveCount(1 + 7 + 2); // person, Mon–Sun, days, pieces
+  const robert = grid.getByRole('row', { name: /Robert Arteaga/ });
+  await expect(robert.getByText('9000A').first()).toBeVisible();
+  await panel.getByRole('button', { name: 'Summary' }).click();
+  await expect(grid).toHaveCount(0);
+});

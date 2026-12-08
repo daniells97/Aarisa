@@ -61,6 +61,7 @@ function HistoryPage() {
   const data = Route.useLoaderData();
   const s = Route.useSearch();
   const [daySort, setDaySort] = useState<{ key: DayKey; desc: boolean }>({ key: 'date', desc: false });
+  const [personView, setPersonView] = useState<'summary' | 'grid'>('summary');
   const chooseDay = (k: DayKey) => setDaySort((x) => (x.key === k ? { key: k, desc: !x.desc } : { key: k, desc: k === 'pieces' }));
   const navigate = useNavigate({ from: '/history' });
   const period: HistoryPeriod = s.period ?? 'week';
@@ -160,7 +161,14 @@ function HistoryPage() {
       </Panel>
 
       {!s.driver && data.byPerson.length > 0 && (
-        <Panel title={t('hi.byPerson')} id="by-person">
+        <Panel title={t('hi.byPerson')} id="by-person"
+          aside={
+            <div className="seg" role="group" aria-label={t('hi.personView')}>
+              <button type="button" aria-pressed={personView === 'summary'} onClick={() => setPersonView('summary')}>{t('hi.viewSummary')}</button>
+              <button type="button" aria-pressed={personView === 'grid'} onClick={() => setPersonView('grid')}>{t('hi.viewGrid')}</button>
+            </div>
+          }>
+          {personView === 'grid' ? <PersonGrid people={data.byPerson} from={data.from} to={data.to} /> : <>
           <div className="table-wrap desktop-only">
             <table>
               <thead><tr><th scope="col">{t('hi.person')}</th><th scope="col" className="r">{t('hi.days')}</th><th scope="col" className="r">{t('hi.pieces')}</th><th scope="col">{t('hi.driverCodes')}</th><th scope="col">{t('hi.routes')}</th></tr></thead>
@@ -190,6 +198,7 @@ function HistoryPage() {
               </li>
             ))}
           </ul>
+          </>}
         </Panel>
       )}
 
@@ -356,5 +365,73 @@ function HistoryPage() {
         )}
       </Panel>
     </>
+  );
+}
+
+/** Longest period the person-by-day grid shows: past two months a column a day is too many to read. */
+const GRID_MAX_DAYS = 62;
+
+type GridPerson = { key: string; driverId: string | null; name: string; days: number; pieces: number; byDay: Record<string, { code: string | null; operation: string; pieces: number | null; status: string }[]> };
+
+/**
+ * People by day (client request, Dec 8 2026): one row a person, one column a day of the period, each cell the
+ * driver code and pieces of that day; didn't run in red, to confirm in blue. Name column stays while scrolling.
+ */
+function PersonGrid({ people, from, to }: { people: GridPerson[]; from: string; to: string }) {
+  const t = useT();
+  const f = useFormat();
+  const days: string[] = [];
+  for (let d = from; d <= to && days.length <= GRID_MAX_DAYS; d = addDays(d, 1)) days.push(d);
+  if (days.length > GRID_MAX_DAYS) return <p className="panel-body muted" style={{ margin: 0 }}>{t('hi.gridTooLong')}</p>;
+  const longPeriod = days.length > 10;
+  return (
+    <div className="table-wrap person-grid">
+      <table>
+        <caption className="visually-hidden">{t('hi.gridCaption')}</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="pg-name">{t('hi.person')}</th>
+            {days.map((d) => (
+              <th key={d} scope="col" className="pg-day">
+                <span className="pg-wd">{f.date(d, { weekday: 'short' })}</span>
+                <span className="num">{longPeriod ? Number(d.slice(8)) : f.date(d, { month: 'short', day: 'numeric' })}</span>
+              </th>
+            ))}
+            <th scope="col" className="r">{t('hi.daysShort')}</th>
+            <th scope="col" className="r">{t('hi.piecesShort')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {people.map((p) => (
+            <tr key={p.key}>
+              <th scope="row" className="pg-name">
+                {p.driverId ? <Link to="/history" search={(prev) => ({ ...prev, driver: p.driverId! })}>{p.name}</Link> : p.name}
+              </th>
+              {days.map((d) => {
+                const cells = p.byDay[d] ?? [];
+                if (!cells.length) return <td key={d} className="pg-cell pg-empty"><span aria-label={t('hi.gridNothing')}>–</span></td>;
+                return (
+                  <td key={d} className="pg-cell">
+                    {cells.map((c, i) => (
+                      <span key={i} className={`pg-item pg-${c.status}`} title={t(DAY_LABEL[c.status as keyof typeof DAY_LABEL] ?? 'td.status.confirmed')}>
+                        <strong>{c.code ?? t('hi.gridNoCode')}</strong>
+                        <span className="num">{c.status === 'off' ? t('hi.gridOff') : c.pieces != null ? f.number(c.pieces) : ''}</span>
+                      </span>
+                    ))}
+                  </td>
+                );
+              })}
+              <td className="r num">{days.filter((d) => (p.byDay[d] ?? []).some((c) => c.status !== 'off')).length}</td>
+              <td className="r num">{f.number(p.pieces)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="legend pg-legend" style={{ marginTop: 10 }}>
+        <span className="legend-item"><span className="swatch pg-sw-proposed" aria-hidden="true" />{t('td.statusToConfirm')}</span>
+        <span className="legend-item"><span className="swatch pg-sw-off" aria-hidden="true" />{t('td.status.off')}</span>
+        <span className="legend-item muted">{t('hi.gridHint')}</span>
+      </p>
+    </div>
   );
 }
