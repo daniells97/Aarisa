@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { executionView, exceptions, payPeriods, payrollLines, payrollRuns, users, workRecords, workView } from '~/db/schema';
+import { executionView, exceptions, payAdjustments, payPeriods, payrollLines, payrollRuns, users, workRecords, workView } from '~/db/schema';
 import { addDays, todayLA } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { buildRun, payeeKey, payrollCsv, type Blocker, type PayrollTotals, type RunItem } from '~/domain/payroll';
@@ -14,7 +14,7 @@ import { getOperation, listOperations, type Operation } from './ops';
 import { otherRevenueTotal } from './revenue';
 import { counts, valuationContext } from './valuation';
 import { lateCorrections } from './claims';
-import { payeeIdsByKey, payeeRefs } from './executions';
+import { payeeIdOf, payeeIdsByKey, payeeRefs } from './executions';
 import { contractorProfiles, driverProfiles } from './people';
 
 // Payroll runs (spec §5.5, rule 3). A run is identified as `<operation>-<period start>`;
@@ -123,7 +123,7 @@ async function computeLive(tx: Tx, op: Operation, start: string) {
     if (items.some((i) => i.missingRate)) throw new RuleError('run_not_ready');
     return snapshots;
   };
-  return { period, weeks, covered, snapshots: snapshotsFn, ...result };
+  return { period, weeks, covered, items, snapshots: snapshotsFn, ...result };
 }
 
 async function payeeInfo(tx: Tx, keys: string[]) {
@@ -302,3 +302,57 @@ export async function exportRun(tx: Tx, actor: Actor, runId: string) {
 }
 
 export type { Blocker };
+
+/**
+ * What one person earns in a period of any length (a month, a week, a range), from every client, with the
+ * same numbers as payroll: each pay period that touches the range is computed and only the days inside the
+ * range count. Says which pay periods are already approved or paid, and the loan repayments taken in them
+ * (client request, Dec 8 2026). Money roles only.
+ */
+export async function personPay(tx: Tx, actor: Actor, driverId: string, from: string, to: string) {
+  assertCan(actor, 'money.view');
+  const periods = [];
+  for (const op of await listOperations(tx, { withClosed: true })) {
+    let p = periodFor(op.cycleAnchor, op.payCycle, from);
+    while (p.start <= to) {
+      const live = await computeLive(tx, op, p.start);
+      const mine = live.items.filter((i) => i.driverId === driverId && i.date >= from && i.date <= to);
+      if (mine.length) {
+        const stored = await storedRun(tx, op.id, p.start);
+        const st = stored?.run?.status;
+        const work = mine.filter((i) => !i.extraJob && !i.correction);
+        const extra = mine.filter((i) => i.extraJob);
+        periods.push({
+          operation: op.code, name: op.name, start: p.start, end: p.end, runId: `${op.code}-${p.start}`,
+          status: st === 'approved' || st === 'paid' || st === 'reopened' ? st : live.ready ? 'ready' : 'draft',
+          partial: p.start < from || p.end > to,
+          routeDays: work.length,
+          units: work.reduce((s, i) => s + i.packages + i.stops, 0),
+          workCents: work.reduce((s, i) => s + i.payCents - i.bonusCents, 0),
+          bonusCents: work.reduce((s, i) => s + i.bonusCents, 0),
+          extraJobs: extra.length,
+          extraCents: extra.reduce((s, i) => s + i.payCents, 0),
+          correctionsCents: mine.filter((i) => i.correction).reduce((s, i) => s + i.payCents, 0),
+          payCents: mine.reduce((s, i) => s + i.payCents, 0),
+          missingRateDays: work.filter((i) => i.missingRate).length,
+        });
+      }
+      p = periodFor(op.cycleAnchor, op.payCycle, addDays(p.end, 1));
+    }
+  }
+  // Loan and advance repayments taken in pay periods that touch the range.
+  const payeeId = await payeeIdOf(tx, { driverId, contractorId: null });
+  const repaid = payeeId ? await tx.select({ amount: payAdjustments.amountCents }).from(payAdjustments)
+    .innerJoin(payPeriods, eq(payPeriods.id, payAdjustments.payPeriodId))
+    .where(and(eq(payAdjustments.payeeId, payeeId), sql`${payAdjustments.loanId} is not null`, lte(payPeriods.startDate, to), gte(payPeriods.endDate, from))) : [];
+  const grossCents = periods.reduce((s, x) => s + x.payCents, 0);
+  const repaidCents = -repaid.reduce((s, r) => s + Number(r.amount), 0);
+  const settled = periods.filter((x) => x.status === 'approved' || x.status === 'paid').reduce((s, x) => s + x.payCents, 0);
+  periods.sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
+  return {
+    periods, grossCents, repaidCents, netCents: grossCents - repaidCents,
+    approvedCents: settled, pendingCents: grossCents - settled,
+    paidCents: periods.filter((x) => x.status === 'paid').reduce((s, x) => s + x.payCents, 0),
+    missingRateDays: periods.reduce((s, x) => s + x.missingRateDays, 0),
+  };
+}

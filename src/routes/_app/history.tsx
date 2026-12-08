@@ -177,6 +177,8 @@ function HistoryPage() {
         ]} />
       </Panel>
 
+      {data.pay && <PayPanel pay={data.pay} />}
+
       {!s.driver && data.byPerson.length > 0 && (
         <Panel title={t('hi.byPerson')} id="by-person"
           aside={
@@ -460,5 +462,59 @@ function PersonGrid({ people, from, to }: { people: GridPerson[]; from: string; 
         <span className="legend-item muted">{t('hi.gridHint')}</span>
       </p>
     </div>
+  );
+}
+
+type Pay = NonNullable<Awaited<ReturnType<typeof getHistory>>['pay']>;
+const RUN_LABEL = { draft: 'hi.pay.draft', ready: 'hi.pay.ready', approved: 'hi.pay.approved', reopened: 'hi.pay.reopened', paid: 'hi.pay.paid' } as const;
+const RUN_TONE = { draft: 'waiting', ready: 'waiting', approved: 'ok', reopened: 'warn', paid: 'ok' } as const;
+
+/**
+ * What the person picked earns in the period, from every client, with payroll's own numbers (Dec 8 2026):
+ * each pay period that touches it, what of it is already approved or paid, and loan repayments.
+ */
+function PayPanel({ pay }: { pay: Pay }) {
+  const t = useT();
+  const f = useFormat();
+  const short = (d: string) => f.date(d, { month: 'short', day: 'numeric' });
+  if (!pay.periods.length) return <Panel title={t('hi.pay.title')}><p className="panel-body muted" style={{ margin: 0 }}>{t('hi.pay.none')}</p></Panel>;
+  return (
+    <Panel title={t('hi.pay.title')} id="pay">
+      <Figures items={[
+        { label: t('hi.pay.gross'), value: f.money(pay.grossCents), note: pay.missingRateDays ? t('hi.pay.missingRates', { count: pay.missingRateDays }) : undefined },
+        { label: t('hi.pay.repaid'), value: f.money(pay.repaidCents ? -pay.repaidCents : 0) },
+        { label: t('hi.pay.net'), value: f.money(pay.netCents) },
+        { label: t('hi.pay.pending'), value: f.money(pay.pendingCents), note: t('hi.pay.approvedOf', { amount: f.money(pay.approvedCents) }) },
+      ]} />
+      <div className="table-wrap">
+        <table>
+          <caption className="visually-hidden">{t('hi.pay.caption')}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t('hi.pay.period')}</th><th scope="col">{t('hi.pay.status')}</th>
+              <th scope="col" className="r">{t('hi.daysShort')}</th><th scope="col" className="r">{t('hi.piecesShort')}</th>
+              <th scope="col" className="r">{t('hi.pay.work')}</th><th scope="col" className="r">{t('hi.pay.extra')}</th><th scope="col" className="r">{t('hi.pay.total')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pay.periods.map((p) => (
+              <tr key={p.runId}>
+                <td>
+                  <Link to="/payroll/$runId" params={{ runId: p.runId }}><strong>{p.name}</strong> {short(p.start)} – {short(p.end)}</Link>
+                  {p.partial && <span className="sub">{t('hi.pay.partial')}</span>}
+                </td>
+                <td><Pill tone={RUN_TONE[p.status as keyof typeof RUN_TONE] ?? 'waiting'}>{t(RUN_LABEL[p.status as keyof typeof RUN_LABEL] ?? 'hi.pay.draft')}</Pill></td>
+                <td className="r num">{p.routeDays}</td>
+                <td className="r num">{f.number(p.units)}</td>
+                <td className="r num">{p.missingRateDays ? <span className="muted">{t('hi.pay.noRate')}</span> : f.money(p.workCents + p.bonusCents)}</td>
+                <td className="r num">{p.extraJobs ? `${f.money(p.extraCents)} (${p.extraJobs})` : '–'}</td>
+                <td className="r num"><strong>{f.money(p.payCents)}</strong></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="panel-body muted" style={{ margin: 0, fontSize: 13.5 }}>{t('hi.pay.hint')}</p>
+    </Panel>
   );
 }
