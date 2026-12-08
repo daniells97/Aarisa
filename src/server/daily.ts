@@ -6,7 +6,7 @@ import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
 import { audit } from './audit';
 import { RuleError } from './errors';
-import { assertNotLocked, getOperationById, operationFor } from './ops';
+import { assertNotLocked, dayPayrollState, getOperationById, operationFor } from './ops';
 import { payeeIdOf, payeeNamesById, routeDay, sortCodesTaken, writeRouteDay } from './executions';
 import { contractorProfiles, createDriver, createRoute, driverProfiles, routeOwners, type DriverInput } from './people';
 import { usualSortCodes } from './sort-codes';
@@ -152,6 +152,7 @@ export async function loadDay(tx: Tx, actor: Actor, date: string, operation?: st
     date,
     operation: { code: op.code, name: op.name, isDefault: op.code === first.code },
     canEdit: can(actor.role, 'drivers.confirm_today'),
+    payroll: await dayPayrollState(tx, op, date),
     rows,
     noCode,
     summary: {

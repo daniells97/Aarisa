@@ -10,7 +10,7 @@ import { audit } from './audit';
 import { ledgerByDriver } from './driver-ledger';
 import { RuleError } from './errors';
 import { payeeIdOf, sortCodesTaken } from './executions';
-import { assertNotLocked, operationFor } from './ops';
+import { assertNotLocked, dayPayrollState, operationFor } from './ops';
 import { contractorProfiles, createDriver, driverProfiles } from './people';
 import { emailDayList, lastSend, listRecipients } from './daily';
 
@@ -101,6 +101,7 @@ export async function loadHovershipDay(tx: Tx, actor: Actor, date: string, opera
     date,
     operation: { code: op.code, name: op.name },
     canEdit: can(actor.role, 'drivers.confirm_today'),
+    payroll: await dayPayrollState(tx, op, date),
     canLogExtra: can(actor.role, 'extra_jobs.log'),
     rows,
     // People not on the list yet, for "Add driver".

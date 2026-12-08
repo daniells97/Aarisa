@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, lte, gte } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { operations, payPeriods, payrollRuns, rates, serviceTiers, serviceTypes } from '~/db/schema';
+import { operations, payPeriods, payrollRuns, rates, reportImports, serviceTiers, serviceTypes } from '~/db/schema';
 import { periodFor, type PayCycle } from '~/domain/periods';
 import { type RateRow } from '~/domain/rates';
 import { RuleError } from './errors';
@@ -70,4 +70,17 @@ export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: str
   const p = periodFor(op.cycleAnchor, op.payCycle, date);
   const locked = await lockedPeriodStarts(tx, op.id, p.start, p.end);
   if (locked.has(p.start)) throw new RuleError('period_locked');
+}
+
+/**
+ * Whether a day is already in the weekly cross-check (the client's report for it is loaded) or in a payroll
+ * run, so a change there can move exceptions and pay: the day screens ask a second time (Dec 8 2026).
+ */
+export async function dayPayrollState(tx: Tx, op: { id: string; cycleAnchor: string; payCycle: PayCycle }, date: string) {
+  const p = periodFor(op.cycleAnchor, op.payCycle, date);
+  const [imp] = await tx.select({ id: reportImports.id }).from(reportImports)
+    .where(and(eq(reportImports.operationId, op.id), lte(reportImports.periodStart, date), gte(reportImports.periodEnd, date), inArray(reportImports.status, ['done', 'partial']))).limit(1);
+  const [run] = await tx.select({ status: payrollRuns.status }).from(payPeriods).innerJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id))
+    .where(and(eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
+  return { crossed: !!imp, run: run ? { status: run.status, start: p.start, end: p.end } : null };
 }

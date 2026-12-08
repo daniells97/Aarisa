@@ -7,6 +7,7 @@ import { removeRow, restoreRow, setStatus, addPerson, copyPrevious, confirmAll, 
 import { SortCodes } from '~/ui/SortCodes';
 import { createSortCodeFromDay } from '~/server/setup-fns';
 import { DayTabs } from '~/ui/DayTabs';
+import { PastDayGuard } from '~/ui/PastDayGuard';
 import { PersonActions } from '~/ui/PersonActions';
 import { NewRecord } from '~/ui/NewRecord';
 import { NotesLoansButton } from '~/ui/NotesLoansButton';
@@ -394,6 +395,7 @@ function TodayPage() {
         } />
       <DayTabs current={day.operation.code} date={day.date} />
       {!day.canEdit && <p className="notice notice-info" style={{ margin: 0 }}>{t('td.readOnly')}</p>}
+      <PastDayGuard key={`${day.operation.code}-${day.date}`} date={day.date} canEdit={day.canEdit} client={day.operation.name} payroll={day.payroll}>
 
       <div className="row" role="list" aria-label={t('td.status')}>
         <span role="listitem"><Pill tone="ok">{t('td.sumConfirmed', { count: s.confirmed })}</Pill></span>
@@ -538,7 +540,7 @@ function TodayPage() {
                 </ol>
               )}
               {day.changes.length > FEW_CHANGES && (
-                <Button size="sm" onClick={() => setAllChanges((v) => !v)} aria-expanded={allChanges} style={{ marginTop: 12 }}>
+                <Button size="sm" data-past-ok onClick={() => setAllChanges((v) => !v)} aria-expanded={allChanges} style={{ marginTop: 12 }}>
                   {allChanges ? t('td.changesLess') : t('td.changesMore', { count: day.changes.length })}
                 </Button>
               )}
@@ -546,6 +548,7 @@ function TodayPage() {
           </Panel>
         </div>
       </div>
+      </PastDayGuard>
     </>
   );
 }

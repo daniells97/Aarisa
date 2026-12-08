@@ -87,3 +87,20 @@ test('Hovership tab shows each person with a status, like T-Force', async ({ pag
   await expect(page.getByText('Confirmed', { exact: true }).locator('visible=true').first()).toBeVisible();
   await expect(page.getByRole('link', { name: /^Log an extra job for/ })).toHaveCount(0);
 });
+
+test('a day already checked against the client report asks to confirm, with a box to tick, before any change', async ({ page }) => {
+  await signInAs(page, 'dispatcher', '/tforce/today?date=2026-06-16');
+  await expect(page.getByText(/already checked against the T-Force report/)).toBeVisible();
+  await page.locator('.today-list input:visible').first().click();
+  const ask = page.getByRole('dialog', { name: /Change .*June 16\? It's already checked/ });
+  await expect(ask).toBeVisible();
+  const yes = ask.getByRole('button', { name: 'Yes, change it' });
+  await expect(yes).toBeDisabled();
+  await ask.getByLabel('I understand this can change the check and the payroll').check();
+  await expect(yes).toBeEnabled();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  // Viewing a person's notes never asks.
+  await page.getByRole('button', { name: /Notes and loans of/ }).locator('visible=true').first().click();
+  await expect(page.getByRole('dialog', { name: /notes and loans/ })).toBeVisible();
+});

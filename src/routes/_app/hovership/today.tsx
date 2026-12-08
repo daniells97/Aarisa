@@ -6,6 +6,7 @@ import { addDays, todayLA } from '~/domain/dates';
 import { copyHovershipPrevious, removeHovershipRow, setHovershipRowStatus, sendHovershipList, addHovershipDriver, coverHovershipDriver, restoreHovershipDrivers, confirmHovershipUsual, getHovershipDay, saveHovershipRoutes, unconfirmHovershipUsual } from '~/server/hovership-fns';
 import { Button, Icon, PageHead, Panel, PersonPicker, Pill, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast, type PillTone } from '~/ui';
 import { DayTabs } from '~/ui/DayTabs';
+import { PastDayGuard } from '~/ui/PastDayGuard';
 import { PersonActions } from '~/ui/PersonActions';
 import { NewRecord } from '~/ui/NewRecord';
 import { NotesLoansButton } from '~/ui/NotesLoansButton';
@@ -242,6 +243,7 @@ function HovershipTodayPage() {
         } />
       <DayTabs current={day.operation.code} date={day.date} />
       {!day.canEdit && <p className="notice notice-info" style={{ margin: 0 }}>{t('td.readOnly')}</p>}
+      <PastDayGuard key={`${day.operation.code}-${day.date}`} date={day.date} canEdit={day.canEdit} client={day.operation.name} payroll={day.payroll}>
 
       <div className="row" role="list" aria-label={t('td.status')}>
         <span role="listitem"><Pill tone="ok">{t('hd.sumConfirmed', { count: s.confirmed + s.changed })}</Pill></span>
@@ -345,7 +347,7 @@ function HovershipTodayPage() {
                 </ol>
               )}
               {day.changes.length > FEW_CHANGES && (
-                <Button size="sm" onClick={() => setAllChanges((v) => !v)} aria-expanded={allChanges} style={{ marginTop: 12 }}>
+                <Button size="sm" data-past-ok onClick={() => setAllChanges((v) => !v)} aria-expanded={allChanges} style={{ marginTop: 12 }}>
                   {allChanges ? t('td.changesLess') : t('td.changesMore', { count: day.changes.length })}
                 </Button>
               )}
@@ -353,6 +355,7 @@ function HovershipTodayPage() {
           </Panel>
         </div>
       </div>
+      </PastDayGuard>
     </>
   );
 }
