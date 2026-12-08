@@ -212,7 +212,7 @@ export async function listRuns(tx: Tx, actor: Actor, now = new Date()) {
     const dates = await tx.selectDistinct({ date: workView.date }).from(workView).where(eq(workView.operationId, op.id));
     for (const p of periodsFor(op.cycleAnchor, op.payCycle, dates.map((d) => d.date))) {
       const r = await loadRun(tx, actor, `${code}-${p.start}`, now);
-      runs.push({ runId: r.runId, operation: r.operation, period: r.period, status: r.status, payCents: r.totals.payCents, blockers: r.blockers, paidAt: r.paidAt, approvedAt: r.approvedAt });
+      runs.push({ runId: r.runId, operation: r.operation, period: r.period, status: r.status, payCents: r.totals.payCents, bonusCents: r.totals.bonusCents, revenueCents: r.totals.revenueCents, profitCents: r.totals.profitCents, blockers: r.blockers, paidAt: r.paidAt, approvedAt: r.approvedAt });
     }
   }
   runs.sort((a, b) => b.period.end.localeCompare(a.period.end) || a.operation.localeCompare(b.operation));

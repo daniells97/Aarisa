@@ -1,4 +1,6 @@
+import { and, eq, gte, inArray, isNotNull, lte, notInArray } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
+import { executionView } from '~/db/schema';
 import { addDays, weekStart } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
@@ -29,6 +31,8 @@ export type OverviewOp = {
   payCycle: string; termsDays: number; settlementKind: string;
   units: number; routeDays: number;
   revenueCents: number | null; driversCents: number | null; profitCents: number | null;
+  /** Bonuses inside what drivers get; paid = the part of it in runs already marked paid; drivers = people who worked. */
+  bonusCents: number | null; paidCents: number; drivers: number;
   open: number; ratesMissing: boolean; hasData: boolean;
 };
 
@@ -98,7 +102,14 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
   const repOf = (code: string) => weeks.map((w) => w.rep.find((r) => r.o.code === code)!);
   const listOf = (code: string) => weeks.map((w) => w.list.find((r) => r.o.code === code)!);
 
-  const opFigures: OverviewOp[] = ops.map((o) => {
+  // People who worked in the period: everyone on a day's list or report who wasn't marked as not working.
+  const range = { from: starts[0]!, to: addDays(starts[starts.length - 1]!, 6) };
+  const worked = await tx.selectDistinct({ op: executionView.operationId, driver: executionView.payeeDriverId }).from(executionView)
+    .where(and(inArray(executionView.operationId, ops.map((o) => o.id)), gte(executionView.date, range.from), lte(executionView.date, range.to),
+      isNotNull(executionView.payeeDriverId), notInArray(executionView.status, ['off', 'no_driver'])));
+  const peopleOf = async (code: string) => new Set(worked.filter((x) => x.op === ops.find((o) => o.code === code)!.id).map((x) => x.driver!));
+
+  const opFigures: OverviewOp[] = await Promise.all(ops.map(async (o) => {
     const base = { code: o.code, name: o.name, op: o.op, payCycle: o.payCycle, termsDays: o.paymentTermsDays, settlementKind: o.weeklySettlementKind };
     if (o.driverSource === 'report_code') {
       const ws = repOf(o.code).map((r) => r.w);
@@ -110,19 +121,31 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
         revenueCents: showMoney ? sum(ws, (w) => (w.totals.revenueCents ?? 0) + (w.totals.stemCents ?? 0)) : null,
         driversCents: sum(ws, (w) => w.totals.driverPayCents),
         profitCents: showMoney ? profit : null,
+        bonusCents: sum(ws, (w) => w.totals.bonusCents),
+        // A week's pay counts as paid when the run that holds it is marked paid.
+        paidCents: weeks.reduce((s, wk, i) => s + (runs.runs.some((r) => r.operation === o.code && r.status === 'paid' && r.period.start <= wk.start && r.period.end >= wk.start) ? ws[i]!.totals.driverPayCents ?? 0 : 0), 0),
+        drivers: (await peopleOf(o.code)).size,
         open: 0, ratesMissing: ws.some((w) => w.missingRates > 0), hasData: ws.some((w) => w.drivers.length > 0),
       };
     }
     const ls = listOf(o.code);
     const pay = sum(ls, (l) => l.pay);
+    // Revenue, bonuses and profit come from the run (counted in the week it starts), once its rates are in.
+    const counted = ls.filter((l) => l.pay && l.run);
+    const known = counted.length > 0;
     return {
       ...base, kind: 'daily_list' as const,
       units: sum(ls, (l) => l.w.summary.pieces),
       routeDays: sum(ls, (l) => l.w.summary.routeDays),
-      revenueCents: null, driversCents: pay || null, profitCents: null,
+      revenueCents: showMoney && known ? sum(counted, (l) => l.run!.revenueCents) : null,
+      driversCents: pay || null,
+      profitCents: showMoney && known ? sum(counted, (l) => l.run!.profitCents) : null,
+      bonusCents: known ? sum(counted, (l) => l.run!.bonusCents) : null,
+      paidCents: sum(counted, (l) => (l.run!.status === 'paid' ? l.pay : 0)),
+      drivers: (await peopleOf(o.code)).size,
       open: sum(ls, (l) => l.w.summary.open), ratesMissing: ls.some((l) => l.ratesMissing), hasData: ls.some((l) => l.w.summary.routeDays > 0),
     };
-  });
+  }));
 
   // The week the "needs" are about: the one shown, or for a month the latest week in it.
   const focus = weeks[weeks.length - 1]!;
@@ -164,8 +187,10 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
     for (const { o, w: tw } of w.list) byOp[o.code] = tw.days.includes(date) ? tw.dailyTotals[tw.days.indexOf(date)] ?? 0 : 0;
     return { date, byOp, total: Object.values(byOp).reduce((s, n) => s + n, 0) };
   }));
-  const reportFigures = opFigures.filter((o) => o.kind === 'report_code');
-  const profit = !showMoney || !reportFigures.length || reportFigures.some((o) => o.profitCents == null) ? null : sum(reportFigures, (o) => o.profitCents);
+  // Profit of the clients whose numbers are complete (a client still without rates is named apart).
+  const withProfit = opFigures.filter((o) => o.profitCents != null);
+  const profit = !showMoney || !withProfit.length ? null : sum(withProfit, (o) => o.profitCents);
+  const onlyReports = withProfit.every((o) => o.kind === 'report_code');
   const change = (a: number | null, b: number | null) => (a == null || b == null || b === 0 ? null : Math.round(((a - b) / Math.abs(b)) * 100));
 
   return {
@@ -180,7 +205,13 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
       routeDays: sum(opFigures, (o) => o.routeDays),
       owedCents: sum(opFigures, (o) => o.driversCents),
       profitCents: profit,
-      profitChangePct: showMoney ? change(profit, prevProfit) : null,
+      // Compared with last period only when both cover the same clients (the report clients).
+      profitChangePct: showMoney && onlyReports ? change(profit, prevProfit) : null,
+      revenueCents: showMoney && withProfit.length ? sum(withProfit, (o) => o.revenueCents) : null,
+      bonusCents: sum(opFigures, (o) => o.bonusCents),
+      paidCents: sum(opFigures, (o) => o.paidCents),
+      drivers: new Set(worked.map((x) => x.driver)).size,
+      profitOf: withProfit.map((o) => o.name),
     },
     perDay,
   };

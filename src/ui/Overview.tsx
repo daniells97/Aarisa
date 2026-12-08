@@ -47,7 +47,8 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
   const paid = ops.filter((o) => o.driversCents != null).map((o) => o.name);
   const later = ops.filter((o) => o.driversCents == null).map((o) => o.name);
   const owedNote = !paid.length ? undefined : later.length ? t('ov.owedNoteSome', { done: paid.join(', '), later: later.join(', ') }) : paid.join(', ');
-  const profitOf = ops.filter((o) => o.kind === 'report_code').map((o) => o.name).join(', ');
+  const profitOf = data.figures.profitOf.length < ops.length ? data.figures.profitOf.join(', ') : '';
+  const owedFull = owedNote && data.figures.paidCents ? `${owedNote} · ${t('ov.paidOf', { amount: f.money(data.figures.paidCents) })}` : data.figures.paidCents ? t('ov.paidOf', { amount: f.money(data.figures.paidCents) }) : owedNote;
   return (
     <>
       <PageHead title={t(greeting(hourLA), { name: first })} lead={lead}
@@ -101,7 +102,10 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
         <Figures items={[
           { label: t('ov.packages'), value: f.number(data.figures.packages), note: split((o) => o.units) },
           { label: t('ov.routeDays'), value: f.number(data.figures.routeDays), note: split((o) => o.routeDays) },
-          { label: t('ov.owed'), value: f.money(data.figures.owedCents), note: owedNote },
+          { label: t('ov.drivers'), value: f.number(data.figures.drivers), note: split((o) => o.drivers) },
+          ...(data.showMoney && data.figures.revenueCents != null ? [{ label: profitOf ? t('ov.revenueOf', { client: profitOf }) : t('ov.revenue'), value: f.money(data.figures.revenueCents) }] : []),
+          { label: t('ov.owed'), value: f.money(data.figures.owedCents), note: owedFull },
+          { label: t('ov.bonuses'), value: f.money(data.figures.bonusCents) },
           ...(data.showMoney ? [{
             label: profitOf ? t('ov.profitOf', { client: profitOf }) : t('ov.profitAll'),
             value: <span className={(data.figures.profitCents ?? 0) < 0 ? 'neg' : undefined}>{f.money(data.figures.profitCents)}</span>,
@@ -142,13 +146,19 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
                     {data.showMoney && <div><dt>{t('ov.revenue')}</dt><dd className="num">{f.money(o.revenueCents)}</dd></div>}
                     <div><dt>{t('ov.packages')}</dt><dd className="num">{f.number(o.units)}</dd></div>
                     <div><dt>{t('ov.driversCost')}</dt><dd className="num">{f.money(o.driversCents)}</dd></div>
+                    <div><dt>{t('ov.bonuses')}</dt><dd className="num">{f.money(o.bonusCents)}</dd></div>
+                    <div><dt>{t('ov.drivers')}</dt><dd className="num">{f.number(o.drivers)}</dd></div>
                     {data.showMoney && <div><dt>{t('hs.profit')}</dt><dd className="num">{f.money(o.profitCents)}</dd></div>}
                   </>
                 ) : (
                   <>
                     <div><dt>{t('ov.pieces')}</dt><dd className="num">{f.number(o.units)}</dd></div>
                     <div><dt>{t('ov.routeDays')}</dt><dd className="num">{f.number(o.routeDays)}</dd></div>
+                    <div><dt>{t('ov.drivers')}</dt><dd className="num">{f.number(o.drivers)}</dd></div>
                     <div><dt>{t('ov.driversCost')}</dt><dd className="num">{o.driversCents ? f.money(o.driversCents) : <span className="muted" style={{ font: '400 14px var(--font)' }}>{t('ov.tforceProfitLater')}</span>}</dd></div>
+                    {o.bonusCents != null && <div><dt>{t('ov.bonuses')}</dt><dd className="num">{f.money(o.bonusCents)}</dd></div>}
+                    {data.showMoney && o.revenueCents != null && <div><dt>{t('ov.revenue')}</dt><dd className="num">{f.money(o.revenueCents)}</dd></div>}
+                    {data.showMoney && o.profitCents != null && <div><dt>{t('hs.profit')}</dt><dd className="num">{f.money(o.profitCents)}</dd></div>}
                   </>
                 )}
               </dl>
