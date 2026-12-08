@@ -12,6 +12,7 @@ import {
 } from '~/ui';
 
 import { ReviewTabs } from '~/ui/ReviewTabs';
+import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 
 type Week = Awaited<ReturnType<typeof getHovershipWeek>>;
 
@@ -36,13 +37,13 @@ function HovershipWeek() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
-  const [pending, setPending] = useState<{ fileName: string; text: string } | null>(null);
+  const [pending, setPending] = useState<{ fileName: string; text: string; xlsx?: boolean } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const range = `${f.date(week.week.start, { month: 'long', day: 'numeric' })} – ${f.date(week.week.end, { month: 'long', day: 'numeric' })}`;
   const which = week.week.start === week.period.start ? t('hs.first') : t('hs.second');
 
-  const send = async (file: { fileName: string; text: string }, columnOverride?: Record<string, string>) => {
+  const send = async (file: { fileName: string; text: string; xlsx?: boolean }, columnOverride?: Record<string, string>) => {
     setUploadError(null);
     setOutcome(null);
     setReading(file.fileName);
@@ -65,8 +66,9 @@ function HovershipWeek() {
     e.target.value = '';
     if (!file) return;
     if (file.size > MAX_BYTES) return setUploadError(t('error.file_too_big'));
-    if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') return setUploadError(t('error.not_csv'));
-    await send({ fileName: file.name, text: await file.text() });
+    const read = await readReportFile(file);
+    if (!read) return setUploadError(t('error.not_csv'));
+    await send(read);
   };
 
   const uploadButton = (label: MessageKey = 'hs.upload', primary = false) => week.canImport && (
@@ -89,7 +91,7 @@ function HovershipWeek() {
         }
       />
       <ReviewTabs start={week.week.start} version={week} />
-      <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label={t('hs.upload')} />
+      <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('hs.upload')} />
       {uploadError && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{uploadError}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('hs.locked')}</p>}
 

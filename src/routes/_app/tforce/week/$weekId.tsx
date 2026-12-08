@@ -7,6 +7,7 @@ import { getTforceWeek, uploadTforceReport } from '~/server/tforce-fns';
 import type { ImportOutcome } from '~/server/imports';
 import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
 import { ReviewTabs } from '~/ui/ReviewTabs';
+import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 import { ExceptionCard, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
 
 type Week = Awaited<ReturnType<typeof getTforceWeek>>;
@@ -30,14 +31,14 @@ function WeeklyCheck() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
-  const [pending, setPending] = useState<{ fileName: string; text: string } | null>(null);
+  const [pending, setPending] = useState<{ fileName: string; text: string; xlsx?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastDay = week.days.at(-1)!;
   const range = `${f.date(week.week.start, { month: 'long', day: 'numeric' })} – ${f.date(lastDay, { month: 'long', day: 'numeric' })}`;
   const hasReport = week.summary.routeDays > 0;
   const open = week.exceptions.filter((e) => e.status === 'open');
 
-  const send = async (file: { fileName: string; text: string }, columnOverride?: Record<string, string>) => {
+  const send = async (file: { fileName: string; text: string; xlsx?: boolean }, columnOverride?: Record<string, string>) => {
     setError(null); setOutcome(null); setReading(file.fileName);
     try {
       const res = await uploadTforceReport({ data: { ...file, columnOverride, operation: week.operation.code } });
@@ -60,8 +61,9 @@ function WeeklyCheck() {
     e.target.value = '';
     if (!file) return;
     if (file.size > 5_000_000) return setError(t('error.file_too_big'));
-    if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') return setError(t('error.not_csv'));
-    await send({ fileName: file.name, text: await file.text() });
+    const read = await readReportFile(file);
+    if (!read) return setError(t('error.not_csv'));
+    await send(read);
   };
   const upload = (label: MessageKey = 'wk.upload', primary = false) => week.canImport && (
     <Button variant={primary ? 'primary' : 'secondary'} onClick={() => fileInput.current?.click()} disabled={reading != null}>
@@ -87,7 +89,7 @@ function WeeklyCheck() {
           </div>
         } />
       <ReviewTabs start={week.week.start} version={week} />
-      <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label={t('wk.upload')} />
+      <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('wk.upload')} />
       {error && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{error}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('wk.locked')}</p>}
 

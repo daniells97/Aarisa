@@ -1,3 +1,4 @@
+import { fromExcel } from './excel-upload';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { todayLA } from '~/domain/dates';
@@ -26,11 +27,12 @@ export const getHovershipWeek = createServerFn({ method: 'GET' })
 export const uploadHovershipReport = createServerFn({ method: 'POST' })
   .validator(z.object({
     fileName: z.string().max(200),
-    text: z.string().max(5_000_000),
+    text: z.string().max(7_000_000),
     columnOverride: z.record(z.string().uuid(), z.string().max(100)).optional(),
     operation,
+    xlsx: z.boolean().optional(), // an Excel file, sent as base64
   }))
-  .handler(({ data }) => run('reports.import', (tx, actor) => importHovership(tx, actor, data)));
+  .handler(({ data }) => run('reports.import', (tx, actor) => importHovership(tx, actor, fromExcel(data))));
 
 export const resolveHovershipCode = createServerFn({ method: 'POST' })
   .validator(z.object({
