@@ -32,6 +32,8 @@ type DayKey = 'date' | 'contract' | 'code' | 'person' | 'routes' | 'pieces' | 's
 const DAY_KEYS: DayKey[] = ['date', 'contract', 'code', 'person', 'routes', 'pieces', 'status'];
 /** Lines of Day by day shown before "See more". */
 const FEW_DAYS = 10;
+/** Extra jobs, loans and notes shown before "See all". */
+const FEW_ITEMS = 5;
 const STATUS_ORDER = { confirmed: 0, proposed: 1, no_driver: 2, off: 3 } as const;
 
 function DaySortTh({ label, k, sort, choose, right }: { label: string; k: DayKey; sort: { key: DayKey; desc: boolean }; choose: (k: DayKey) => void; right?: boolean }) {
@@ -65,6 +67,16 @@ function HistoryPage() {
   const [daySort, setDaySort] = useState<{ key: DayKey; desc: boolean }>({ key: 'date', desc: false });
   const [personView, setPersonView] = useState<'summary' | 'grid'>('summary');
   const [allDays, setAllDays] = useState(false);
+  // Extra jobs, loans and notes: the latest few, "See all" opens the rest (Dec 8 2026).
+  const [openList, setOpenList] = useState<Record<string, boolean>>({});
+  const few = <T,>(k: string, xs: T[]) => (openList[k] ? xs : xs.slice(0, FEW_ITEMS));
+  const more = (k: string, total: number) => total > FEW_ITEMS && (
+    <div className="panel-body" style={{ paddingTop: 12 }}>
+      <button type="button" className={buttonClass('secondary', 'sm')} aria-expanded={!!openList[k]} onClick={() => setOpenList((o) => ({ ...o, [k]: !o[k] }))}>
+        {openList[k] ? t('hi.daysLess') : t('hi.daysMore', { count: total })}
+      </button>
+    </div>
+  );
   const chooseDay = (k: DayKey) => setDaySort((x) => (x.key === k ? { key: k, desc: !x.desc } : { key: k, desc: k === 'pieces' }));
   const navigate = useNavigate({ from: '/history' });
   const period: HistoryPeriod = s.period ?? 'week';
@@ -275,7 +287,7 @@ function HistoryPage() {
             <table>
               <thead><tr><th scope="col">{t('hi.date')}</th><th scope="col">{t('hi.contract')}</th><th scope="col">{t('hi.person')}</th><th scope="col">{t('hi.service')}</th><th scope="col">{t('hi.order')}</th><th scope="col">{t('hi.note')}</th><th scope="col" className="r">{t('hi.driverPay')}</th></tr></thead>
               <tbody>
-                {data.extraJobs.slice().reverse().map((j) => (
+                {few('jobs', data.extraJobs.slice().reverse()).map((j) => (
                   <tr key={j.id}>
                     <td className="num">{f.date(j.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
                     <td>{clientName(j.operation)}</td>
@@ -290,7 +302,7 @@ function HistoryPage() {
             </table>
           </div>
           <ul className="hist-cards phone-only">
-            {data.extraJobs.slice().reverse().map((j) => (
+            {few('jobs', data.extraJobs.slice().reverse()).map((j) => (
               <li key={j.id}>
                 <div className="hist-card-top">
                   <span className="muted num">{shortDay(j.date)} · {clientName(j.operation)}</span>
@@ -304,6 +316,7 @@ function HistoryPage() {
           </ul>
           </>
         )}
+        {more('jobs', data.extraJobs.length)}
       </Panel>
 
       <Panel title={t('hi.loans')} id="loans">
@@ -313,7 +326,7 @@ function HistoryPage() {
             <table>
               <thead><tr><th scope="col">{t('hi.date')}</th><th scope="col">{t('hi.person')}</th><th scope="col">{t('hi.type')}</th><th scope="col">{t('hi.note')}</th><th scope="col" className="r">{t('hi.amount')}</th></tr></thead>
               <tbody>
-                {data.loans.slice().reverse().map((l) => (
+                {few('loans', data.loans.slice().reverse()).map((l) => (
                   <tr key={l.id}>
                     <td className="num">{f.date(l.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
                     <td>{l.name}</td>
@@ -326,7 +339,7 @@ function HistoryPage() {
             </table>
           </div>
           <ul className="hist-cards phone-only">
-            {data.loans.slice().reverse().map((l) => (
+            {few('loans', data.loans.slice().reverse()).map((l) => (
               <li key={l.id}>
                 <div className="hist-card-top">
                   <span className="muted num">{shortDay(l.date)} · {t(`df.kind.${l.kind}`)}</span>
@@ -339,6 +352,7 @@ function HistoryPage() {
           </ul>
           </>
         )}
+        {more('loans', data.loans.length)}
       </Panel>
 
       <Panel title={t('hi.notes')} id="notes">
@@ -348,7 +362,7 @@ function HistoryPage() {
             <table>
               <thead><tr><th scope="col">{t('hi.date')}</th><th scope="col">{t('hi.person')}</th><th scope="col">{t('hi.note')}</th><th scope="col">{t('hi.by')}</th><th scope="col">{t('hi.state')}</th></tr></thead>
               <tbody>
-                {data.notes.slice().reverse().map((n) => (
+                {few('notes', data.notes.slice().reverse()).map((n) => (
                   <tr key={n.id}>
                     <td className="num">{f.date(n.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
                     <td>{n.name}</td>
@@ -361,7 +375,7 @@ function HistoryPage() {
             </table>
           </div>
           <ul className="hist-cards phone-only">
-            {data.notes.slice().reverse().map((n) => (
+            {few('notes', data.notes.slice().reverse()).map((n) => (
               <li key={n.id}>
                 <div className="hist-card-top">
                   <span className="muted num">{shortDay(n.date)}</span>
@@ -375,6 +389,7 @@ function HistoryPage() {
           </ul>
           </>
         )}
+        {more('notes', data.notes.length)}
       </Panel>
     </>
   );
