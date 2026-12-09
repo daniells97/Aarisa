@@ -45,11 +45,14 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:3200
         run: |
-          # Vite closes the dev server when its input ends (unless CI is exactly "true"): keep its input open.
-          tail -f /dev/null | node_modules/.bin/vite dev --host 127.0.0.1 --port 3200 > e2e-server.log 2>&1 &
+          # Vite stops when its input ends unless CI is exactly "true"; run it detached with CI=true and no input.
+          CI=true setsid nohup node_modules/.bin/vite dev --host 127.0.0.1 --port 3200 < /dev/null > e2e-server.log 2>&1 &
           for _ in $(seq 1 90); do curl -s -o /dev/null http://127.0.0.1:3200/login && break; sleep 2; done
           curl -s -o /dev/null -w "server %{http_code}\n" http://127.0.0.1:3200/login
-          pnpm test:e2e
+          # Warm up the first pages, so dependency optimisation (which reloads the server) happens before the tests.
+          for u in /auth/dev?role=owner /tforce/today /payroll /settings/rates; do curl -s -o /dev/null -w "warm $u %{http_code}\n" "http://127.0.0.1:3200$u"; done
+          sleep 5
+          pnpm test:e2e || { echo "--- server still running?"; pgrep -af vite || echo "no vite process"; echo "--- server log"; tail -60 e2e-server.log; exit 1; }
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
