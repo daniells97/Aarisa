@@ -7,6 +7,9 @@ import { getPending } from '~/server/tforce-fns';
 import { PageHead, Panel, RoutePlate, buttonClass, useFormat } from '~/ui';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { ApproveDays } from '~/ui/ApproveDays';
+import { ReviewTabs } from '~/ui/ReviewTabs';
+import { useReportUpload } from '~/ui/ReportUpload';
+import { can } from '~/domain/permissions';
 import { Dialog } from '~/ui/Dialog';
 import { ExceptionList } from '~/ui/TforceExceptions';
 import { CorrectionSection, EditMark } from '~/ui/ReportRecord';
@@ -20,7 +23,9 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const Route = createFileRoute('/_app/reviews/pending')({
   validateSearch: z.object({ from: isoDate.optional(), to: isoDate.optional(), client: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(), only: z.boolean().optional() }),
   loaderDeps: ({ search }) => ({ from: search.from, to: search.to, client: search.client }),
-  loader: ({ deps }) => getPending({ data: { from: deps.from, to: deps.to, operation: deps.client } }),
+  // With dates, one client at a time, as in the week view (the first client when none is chosen).
+  loader: ({ deps, context }) => getPending({ data: { from: deps.from, to: deps.to,
+    operation: deps.client ?? (deps.from && deps.to ? context.session.operations[0]?.code : undefined) } }),
   component: Pending,
 });
 
@@ -30,46 +35,55 @@ function Pending() {
   const data = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const { session } = useRouteContext({ from: '/_app' });
+  const { session, user } = useRouteContext({ from: '/_app' });
   const go = (s: { from?: string; to?: string; client?: string; only?: boolean }) => navigate({ search: { ...s, only: s.only || undefined } });
   const dated = !!(search.from && search.to);
-  const client = session.operations.find((o) => o.code === search.client) ?? session.operations[0];
+  // Same structure as the week view (client request, Dec 9 2026): one client at a time, with its tabs.
+  const client = session.operations.find((o) => o.code === search.client) ?? (dated || search.client ? session.operations[0] : undefined);
   const mode = 'range';
   const inRange = (d: string) => (!search.from || d >= search.from) && (!search.to || d <= search.to);
   const short = (d: string) => f.date(d, { month: 'short', day: 'numeric' });
+  const upload = useReportUpload({ operation: client?.code ?? session.operations[0]?.code ?? 'tforce', name: client?.name ?? '', kind: client?.driverSource === 'report_code' ? 'report_code' : 'daily_list' });
+  const canImport = can(user.role, 'reports.import') && !!client;
 
   const weeks = data.lists.map((l) => {
     const open = l.week.exceptions.filter((e) => e.status === 'open' && inRange(e.date));
     return { ...l, open, count: open.filter((e) => !e.pairedWith || !open.some((x) => x.id === e.pairedWith)).length };
   }).filter((l) => l.open.length);
   const total = weeks.reduce((s, w) => s + w.count, 0) + data.reports.length;
-  const title = !dated ? t('pd.title')
-    : search.from === search.to ? t('pd.titleDay', { day: f.date(search.from!, { weekday: 'long', day: 'numeric', month: 'long' }) })
-      : t('pd.titleRange', { start: f.date(search.from!, { day: 'numeric', month: 'short' }), end: f.date(search.to!, { day: 'numeric', month: 'short', year: 'numeric' }) });
+  const rangeText = !dated ? null
+    : search.from === search.to ? f.date(search.from!, { weekday: 'long', day: 'numeric', month: 'long' })
+      : `${f.date(search.from!, { day: 'numeric', month: 'long' })} – ${f.date(search.to!, { day: 'numeric', month: 'long' })}`;
+  const count = total ? t(total === 1 ? 'pd.leadOne' : 'pd.lead', { count: total }) : t('pd.leadNone');
 
   return (
     <>
-      <PageHead title={title} lead={total ? t(total === 1 ? 'pd.leadOne' : 'pd.lead', { count: total }) : t('pd.leadNone')}
-        actions={dated && search.client ? <div className="row review-actions"><ApproveDays operation={search.client} from={search.from!} to={search.to!} version={data} /></div> : undefined} />
-      <Panel>
-        <div className="panel-body stack" style={{ gap: 12, paddingTop: 16 }}>
-          <div className="row" style={{ alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-            <div className="field">
-              <label htmlFor="pd-client">{t('pd.client')}</label>
-              <select id="pd-client" className="input" value={search.client ?? ''} onChange={(e) => go({ ...search, client: e.target.value || undefined })}>
-                <option value="">{t('pd.allClients')}</option>
-                {session.operations.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
-              </select>
-            </div>
-            <label className="row" style={{ gap: 8, minHeight: 44 }}>
-              <input type="checkbox" checked={!!search.only || !dated} disabled={!dated} onChange={(e) => go({ ...search, only: e.target.checked })} />{t('pd.onlyPending')}
-            </label>
+      <PageHead stacked title={dated ? t('nav.reviews') : t('pd.title')}
+        lead={rangeText && client ? `${t('pd.leadRange', { range: rangeText, client: client.name })} ${count}` : count}
+        actions={(canImport || (dated && client)) ? <div className="row review-actions">
+          {canImport && upload.button()}
+          {dated && client && <ApproveDays operation={client.code} from={search.from!} to={search.to!} version={data} />}
+        </div> : undefined} />
+      {dated && client && <ReviewTabs start={search.from!} version={data} range={{ from: search.from!, to: search.to!, client: client.code }} />}
+      {client && <ReviewPeriod key={`${search.from}-${search.to}-${client.code}`} client={client.code} mode={mode} from={search.from ?? todayLA()} to={search.to} />}
+      {!dated && (
+        <div className="row" style={{ gap: 16, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <div className="field">
+            <label htmlFor="pd-client">{t('pd.client')}</label>
+            <select id="pd-client" className="input" value={search.client ?? ''} onChange={(e) => go({ ...search, client: e.target.value || undefined })}>
+              <option value="">{t('pd.allClients')}</option>
+              {session.operations.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+            </select>
           </div>
-          {client && <ReviewPeriod key={`${search.from}-${search.to}-${client.code}`} client={client.code} mode={mode} from={search.from ?? todayLA()} to={search.to} />}
         </div>
-      </Panel>
+      )}
+      {dated && (
+        <label className="row" style={{ gap: 8, minHeight: 44, margin: 0 }}>
+          <input type="checkbox" checked={!!search.only} onChange={(e) => go({ ...search, only: e.target.checked })} />{t('pd.onlyPending')}
+        </label>
+      )}
+      {upload.view}
 
-      {dated && !search.client && <p className="muted" style={{ margin: 0 }}>{t('ad.pickClient')}</p>}
       {data.tooLong && <p className="notice" style={{ margin: 0 }}>{t('pd.tooLong')}</p>}
       {!search.only && data.ranges.map((r) => <RangeGrid key={r.code} range={r} from={search.from!} to={search.to!} />)}
 

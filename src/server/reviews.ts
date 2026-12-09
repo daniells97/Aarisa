@@ -7,6 +7,7 @@ import { listOperations } from './ops';
 import { overviewOrder } from './overview';
 import { loadTforceWeek } from './tforce';
 import { loadHovershipWeek } from './hovership';
+import { dayApprovalState } from './approvals';
 
 export type ReviewState = 'waiting' | 'open' | 'ready' | 'locked';
 
@@ -31,6 +32,23 @@ export async function loadReviewSummary(tx: Tx, actor: Actor, start: string) {
   return out;
 }
 
+/**
+ * The same tabs for any dates (client request, Dec 9 2026: the range view keeps the week view's structure):
+ * open differences in the dates, a missing report, everything approved, or ready.
+ */
+export async function loadReviewRangeSummary(tx: Tx, actor: Actor, from: string, to: string) {
+  const ops = overviewOrder(await listOperations(tx));
+  const out: { code: string; name: string; op?: string; kind: 'daily_list' | 'report_code'; state: ReviewState; open: number }[] = [];
+  for (const o of ops) {
+    const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(exceptions)
+      .where(and(eq(exceptions.operationId, o.id), eq(exceptions.status, 'open'), gte(exceptions.date, from), lte(exceptions.date, to)));
+    const a = await dayApprovalState(tx, actor, { operation: o.code, from, to });
+    const open = n?.n ?? 0;
+    const state: ReviewState = open ? 'open' : a.pending.length === 0 ? 'locked' : a.blockers.missingReport.length ? 'waiting' : 'ready';
+    out.push({ code: o.code, name: o.name, op: o.op, kind: o.driverSource === 'daily_list' ? 'daily_list' : 'report_code', open, state });
+  }
+  return out;
+}
 
 const LIST_TYPES = ['no_driver', 'unknown_name', 'no_pieces', 'low_pieces', 'unconfirmed'] as const;
 

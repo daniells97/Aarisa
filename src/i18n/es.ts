@@ -1857,4 +1857,5 @@ export const es: Record<MessageKey, string> = {
   "rates.backToPayroll": "Volver sin guardar",
   "pa.rateMissing": "Falta la tarifa de {service} desde el {date} ({count} registros)",
   "pa.addRate": "Agregar esta tarifa",
+  "pd.leadRange": "{client} · {range}.",
 };

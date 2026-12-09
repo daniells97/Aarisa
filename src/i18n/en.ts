@@ -1855,6 +1855,7 @@ export const en = {
   "rates.backToPayroll": "Go back without saving",
   "pa.rateMissing": "No {service} rate since {date} ({count} records)",
   "pa.addRate": "Add this rate",
+  "pd.leadRange": "{client} · {range}.",
 } as const;
 
 export type MessageKey = keyof typeof en;

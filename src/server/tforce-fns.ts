@@ -30,6 +30,13 @@ export const getReviewSummary = createServerFn({ method: 'GET' })
   .validator(z.object({ start: isoDate }))
   .handler(({ data }) => read('payroll.view', (tx, actor) => loadReviewSummary(tx, actor, data.start)));
 
+export const getReviewRangeSummary = createServerFn({ method: 'GET' })
+  .validator(z.object({ from: isoDate, to: isoDate }))
+  .handler(({ data }) => read('payroll.view', async (tx, actor) => {
+    const { loadReviewRangeSummary } = await import('./reviews');
+    return loadReviewRangeSummary(tx, actor, data.from, data.to);
+  }));
+
 /** Every open difference, of any week, optionally within dates and for one client. */
 export const getPending = createServerFn({ method: 'GET' })
   .validator(z.object({ from: isoDate.optional(), to: isoDate.optional(), operation }))
