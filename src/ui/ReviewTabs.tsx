@@ -5,6 +5,9 @@ import { getReviewSummary } from '~/server/tforce-fns';
 
 type Summary = Awaited<ReturnType<typeof getReviewSummary>>;
 
+// The last tabs of each week, so switching client (a new page) shows them at once instead of after a fetch.
+const shown = new Map<string, Summary>();
+
 /**
  * Reports and weekly check is one menu item with a tab per active client (client request, Dec 8 2026), like
  * Today's drivers. Each tab says what that client still needs this week, so it is also the summary: no report
@@ -15,10 +18,11 @@ export function ReviewTabs({ start, version }: { start: string; version: unknown
   const t = useT();
   const path = useRouterState({ select: (x) => x.location.pathname });
   const op = useRouterState({ select: (x) => (x.location.search as { op?: string }).op });
-  const [rows, setRows] = useState<Summary | null>(null);
+  const [rows, setRows] = useState<Summary | null>(shown.get(start) ?? null);
   useEffect(() => {
     let live = true;
-    getReviewSummary({ data: { start } }).then((r) => live && setRows(r)).catch(() => {});
+    setRows(shown.get(start) ?? null);
+    getReviewSummary({ data: { start } }).then((r) => { shown.set(start, r); if (live) setRows(r); }).catch(() => {});
     return () => { live = false; };
   }, [start, version]);
   if (!rows || rows.length < 2) return null;

@@ -81,7 +81,7 @@ function WeeklyCheck() {
   const approveReason = open.length ? (week.summary.open === 1 ? t('wk.clearFirstOne') : t('wk.clearFirst', { count: week.summary.open })) : undefined;
   return (
     <>
-      <PageHead title={t('nav.reviews')} lead={hasReport ? t('wk.lead', { range, client: week.operation.name }) : t('wk.leadWaiting', { range, client: week.operation.name })}
+      <PageHead stacked title={t('nav.reviews')} lead={hasReport ? t('wk.lead', { range, client: week.operation.name }) : t('wk.leadWaiting', { range, client: week.operation.name })}
         actions={
           <div className="row review-actions">
             {upload()}

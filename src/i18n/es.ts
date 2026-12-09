@@ -1618,4 +1618,5 @@ export const es: Record<MessageKey, string> = {
   "wk.cellEditHint": "Abre este registro para corregirlo o eliminarlo",
   "ov.generalTitle": "Indicadores generales",
   "ov.noteResolved": "Nota de {name} marcada como resuelta",
+  "nav.group.clients": "Clientes",
 };

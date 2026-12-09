@@ -1616,6 +1616,7 @@ export const en = {
   "wk.cellEditHint": "Open this record to correct or remove it",
   "ov.generalTitle": "General indicators",
   "ov.noteResolved": "Note from {name} marked resolved",
+  "nav.group.clients": "Clients",
 } as const;
 
 export type MessageKey = keyof typeof en;

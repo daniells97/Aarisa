@@ -715,3 +715,7 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .bar-area .bar-stack { min-height: 0; }
 .bar-seg { flex-basis: 0; }
 @media (max-width: 899px) { .ov-split { grid-template-columns: 1fr; } }
+
+/* Page loading after a click: the old page dims a moment later, the tabs stay sharp (Dec 9 2026). */
+.content > * { transition: opacity .12s ease; }
+.content[data-loading] > :not(.topbar):not(.tabs-review) { opacity: .45; transition-delay: .1s; pointer-events: none; }

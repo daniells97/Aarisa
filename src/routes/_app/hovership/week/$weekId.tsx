@@ -84,13 +84,13 @@ function HovershipWeek() {
   return (
     <>
       <PageHead
+        stacked
         title={t('nav.reviews')}
         lead={t('hs.lead', { range, which, period: f.date(week.period.start, { month: 'long', day: 'numeric' }) })}
         actions={
           <div className="row review-actions">
             {uploadButton()}
             <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />
-            <Link to="/payroll" className={buttonClass('primary')}>{t('hs.toPayroll')}</Link>
           </div>
         }
       />

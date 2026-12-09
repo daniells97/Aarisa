@@ -55,7 +55,14 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
   const t = useT();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const currentOp = useRouterState({ select: (s) => (s.location.search as { op?: string }).op });
-  const groups: NavGroup[] = [{ items: [{ to: '/tforce/today', label: 'nav.todayDrivers', icon: 'calendar' }, { to: '/', label: 'nav.overview', icon: 'home' }, { to: '/reviews', label: 'nav.reviews', icon: 'swap' }, { to: '/history', label: 'nav.history', icon: 'chart' }] }, ...fixedGroups];
+  // While the next page loads, the old one dims (a tab already shows where you're going): Dec 9 2026.
+  const loading = useRouterState({ select: (s) => s.status === 'pending' });
+  // The clients' reports have their own section, so it's clear what they are (client request, Dec 9 2026).
+  const groups: NavGroup[] = [
+    { items: [{ to: '/tforce/today', label: 'nav.todayDrivers', icon: 'calendar' }, { to: '/', label: 'nav.overview', icon: 'home' }, { to: '/history', label: 'nav.history', icon: 'chart' }] },
+    { label: 'nav.group.clients', items: [{ to: '/reviews', label: 'nav.reviews', icon: 'swap' }] },
+    ...fixedGroups,
+  ];
   const active = (i: NavItem) => isActive(path, i.to) && (i.to === '/reviews' || (i.op ?? undefined) === (currentOp ?? undefined));
   const [menuOpen, setMenuOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -83,7 +90,7 @@ export function AppShell({ user, children, badges = {}, operations = [] }: { use
         <Link to="/" className="side-brand" aria-label={t('nav.overview')}><BrandLogo height={58} /></Link>
         <nav aria-label={t('nav.main')}>{navList()}</nav>
       </aside>
-      <main className="content" id="main">
+      <main className="content" id="main" data-loading={loading || undefined} aria-busy={loading || undefined}>
         {/* Top bar: the logo on a phone (no side menu there), and who is signed in, top right. */}
         <div className="topbar">
           <Link to="/" className="phone-brand" aria-label={t('nav.overview')}><BrandLogo variant="horizontal" height={34} /></Link>
