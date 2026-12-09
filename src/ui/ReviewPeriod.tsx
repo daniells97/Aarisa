@@ -7,11 +7,11 @@ import { Button } from './Button';
 import { Icon } from './icons';
 import { useFormat } from './format';
 
-type Mode = 'week' | 'day' | 'range' | 'period';
+type Mode = 'week' | 'range' | 'period';
 
 /**
- * What to review (client request, Dec 9 2026), in one bar: the kind (a week, one day, any dates, or the client's
- * pay period) and, right next to it, its dates. Week opens the weekly check; the others open the review by dates
+ * What to review (client request, Dec 9 2026), in one bar: the kind (a week, any dates, or the client's
+ * pay period) and, right next to it, its dates. One day is a range with the same From and To (client decision). Week opens the weekly check; the others open the review by dates
  * with one column per date. Paying is separate: Payroll pays the approved days of the dates the owner picks.
  */
 export function ReviewPeriod({ client, mode, from, to }: { client: string; mode: Mode; from: string; to?: string }) {
@@ -47,7 +47,6 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
     <div className="period-bar">
       <nav className="seg" aria-label={t('rp.label')}>
         <button type="button" aria-pressed={open === 'week'} onClick={() => (mode === 'week' ? setOpen('week') : void goWeek(from))}>{t('rp.week')}</button>
-        <button type="button" aria-pressed={open === 'day'} onClick={() => (mode === 'day' ? setOpen('day') : void goDates(from, from))}>{t('rp.day')}</button>
         <button type="button" aria-pressed={open === 'range'} onClick={() => setOpen('range')}>{t('rp.range')}</button>
         {op.payCycle !== 'weekly' && <button type="button" aria-pressed={open === 'period'} onClick={() => void goDates(period.start, period.end)}>{t('rp.period')}</button>}
       </nav>
@@ -56,13 +55,6 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
           {step(t('hs.prevWeek'), true, () => void goWeek(addDays(from, -7)))}
           <span className="num" aria-live="polite">{short(from)} – {short(addDays(from, 6))}</span>
           {step(t('hs.nextWeek'), false, () => void goWeek(addDays(from, 7)))}
-        </div>
-      )}
-      {open === 'day' && mode === 'day' && (
-        <div className="week-nav">
-          {step(t('rp.prevDay'), true, () => void goDates(addDays(from, -1), addDays(from, -1)))}
-          <input type="date" className="input" aria-label={t('rp.day')} value={from} onChange={(e) => e.target.value && void goDates(e.target.value, e.target.value)} />
-          {step(t('rp.nextDay'), false, () => void goDates(addDays(from, 1), addDays(from, 1)))}
         </div>
       )}
       {open === 'period' && mode === 'period' && (
@@ -77,6 +69,7 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
           <div className="field"><label htmlFor="rp-from">{t('pd.from')}</label><input id="rp-from" type="date" className="input" required value={rFrom} onChange={(e) => setRFrom(e.target.value)} /></div>
           <div className="field"><label htmlFor="rp-to">{t('pd.to')}</label><input id="rp-to" type="date" className="input" value={rTo} min={rFrom || undefined} onChange={(e) => setRTo(e.target.value)} /></div>
           <Button type="submit" variant="primary">{t('pd.applyRange')}</Button>
+          <span className="muted" style={{ fontSize: 13.5, paddingBottom: 10 }}>{t('rp.oneDayHint')}</span>
         </form>
       )}
     </div>

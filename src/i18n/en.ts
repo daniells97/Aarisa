@@ -1576,10 +1576,9 @@ export const en = {
   "hi.pay.notApproved": "Not approved yet",
   "hi.pay.toPay": "Approved, to pay",
   "error.payment_open": "This client already has a payment in progress. Approve it or delete it first.",
-  "rp.prevDay": "Previous day",
-  "rp.nextDay": "Next day",
   "rp.prevPeriod": "Previous pay period",
   "rp.nextPeriod": "Next pay period",
+  "rp.oneDayHint": "For a single day, leave “To” empty or use the same date.",
 } as const;
 
 export type MessageKey = keyof typeof en;

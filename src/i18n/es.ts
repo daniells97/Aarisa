@@ -1578,8 +1578,7 @@ export const es: Record<MessageKey, string> = {
   "hi.pay.notApproved": "Sin aprobar",
   "hi.pay.toPay": "Aprobado, por pagar",
   "error.payment_open": "Este cliente ya tiene un pago en curso. Apruébalo o elimínalo primero.",
-  "rp.prevDay": "Día anterior",
-  "rp.nextDay": "Día siguiente",
   "rp.prevPeriod": "Periodo de pago anterior",
   "rp.nextPeriod": "Periodo de pago siguiente",
+  "rp.oneDayHint": "Para un solo día, deja «Hasta» vacío o pon la misma fecha.",
 };
