@@ -82,13 +82,13 @@ function WeeklyCheck() {
     <>
       <PageHead title={t('wk.title')} lead={hasReport ? t('wk.lead', { range, client: week.operation.name }) : t('wk.leadWaiting', { range, client: week.operation.name })}
         actions={
-          <div className="row" style={{ alignItems: 'flex-start' }}>
+          <div className="row review-actions">
             {upload()}
+            {hasReport && <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />}
           </div>
         } />
       <ReviewTabs start={week.week.start} version={week} />
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
-      {hasReport && <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />}
       {week.olderOpen > 0 && (
         <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={22} />
           <span>{t(week.olderOpen === 1 ? 'wk.olderOpenOne' : 'wk.olderOpen', { count: week.olderOpen, client: week.operation.name })}{' '}

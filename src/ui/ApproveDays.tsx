@@ -11,6 +11,7 @@ type State = Awaited<ReturnType<typeof getDayApproval>>;
 /**
  * Approve the records of the dates on screen (client request, Dec 9 2026): one day, a week, Dec 1–10…
  * Approved days are locked and only they are paid. Owner only; the owner can take it back until it's paid.
+ * It sits in the page header, next to "Upload a report", as buttons with a short status (Dec 9 2026).
  */
 export function ApproveDays({ operation, from, to, version }: { operation: string; from: string; to: string; version?: unknown }) {
   const t = useT();
@@ -48,19 +49,18 @@ export function ApproveDays({ operation, from, to, version }: { operation: strin
   };
 
   return (
-    <div className="approve-days row" role="group" aria-label={t('ad.label')}>
-      <span className="ad-status">
-        {all
-          ? <><strong>✓ {t('ad.allApproved', { what })}</strong>{state.approvedBy && state.approvedAt && <span className="muted"> · {t('ad.by', { who: state.approvedBy, when: f.dateTime(state.approvedAt) })}</span>}</>
-          : state.approved.length
-            ? t('ad.some', { n: state.approved.length, total: state.days })
-            : t('ad.none')}
-      </span>
+    <div className="approve-days" role="group" aria-label={t('ad.label')}>
+      {all && (
+        <span className="ad-status ok" title={state.approvedBy && state.approvedAt ? t('ad.by', { who: state.approvedBy, when: f.dateTime(state.approvedAt) }) : undefined}>
+          ✓ {t('ad.allApproved', { what })}
+        </span>
+      )}
+      {!all && state.approved.length > 0 && <span className="ad-status muted">{t('ad.some', { n: state.approved.length, total: state.days })}</span>}
       {!all && <Button variant="primary" disabled={busy} disabledReason={state.canApprove ? undefined : reason} onClick={() => act(approveDayRange, 'ad.done')}>
         {from === to ? t('ad.approveDay', { day: short(from) }) : t('ad.approveRange', { start: short(from), end: short(to) })}
       </Button>}
       {state.canUndo && <Button disabled={busy} onClick={() => act(unapproveDayRange, 'ad.undone')}>{t('ad.undo')}</Button>}
-      {state.paid.length > 0 && <span className="muted">{t('ad.paidLocked')}</span>}
+      {state.paid.length > 0 && <span className="ad-status muted">{t('ad.paidLocked')}</span>}
     </div>
   );
 }

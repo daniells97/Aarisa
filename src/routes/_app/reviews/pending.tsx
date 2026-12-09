@@ -50,9 +50,10 @@ function Pending() {
 
   return (
     <>
-      <PageHead title={title} lead={total ? t(total === 1 ? 'pd.leadOne' : 'pd.lead', { count: total }) : t('pd.leadNone')} />
+      <PageHead title={title} lead={total ? t(total === 1 ? 'pd.leadOne' : 'pd.lead', { count: total }) : t('pd.leadNone')}
+        actions={dated && search.client ? <div className="row review-actions"><ApproveDays operation={search.client} from={search.from!} to={search.to!} version={data} /></div> : undefined} />
       <Panel>
-        <div className="panel-body stack" style={{ gap: 12 }}>
+        <div className="panel-body stack" style={{ gap: 12, paddingTop: 16 }}>
           <div className="row" style={{ alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
             <div className="field">
               <label htmlFor="pd-client">{t('pd.client')}</label>
@@ -69,9 +70,7 @@ function Pending() {
         </div>
       </Panel>
 
-      {dated && (search.client
-        ? <ApproveDays operation={search.client} from={search.from!} to={search.to!} version={data} />
-        : <p className="muted" style={{ margin: 0 }}>{t('ad.pickClient')}</p>)}
+      {dated && !search.client && <p className="muted" style={{ margin: 0 }}>{t('ad.pickClient')}</p>}
       {data.tooLong && <p className="notice" style={{ margin: 0 }}>{t('pd.tooLong')}</p>}
       {!search.only && data.ranges.map((r) => <RangeGrid key={r.code} range={r} from={search.from!} to={search.to!} />)}
 

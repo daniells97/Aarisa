@@ -85,15 +85,15 @@ function HovershipWeek() {
         title={t('hs.title', { client: week.operation.name })}
         lead={t('hs.lead', { range, which, period: f.date(week.period.start, { month: 'long', day: 'numeric' }) })}
         actions={
-          <div className="row">
+          <div className="row review-actions">
             {uploadButton()}
+            <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />
             <Link to="/payroll" className={buttonClass('primary')}>{t('hs.toPayroll')}</Link>
           </div>
         }
       />
       <ReviewTabs start={week.week.start} version={week} />
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
-      <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('hs.upload')} />
       {uploadError && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{uploadError}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('hs.locked')}</p>}
