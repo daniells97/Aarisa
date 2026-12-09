@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
 import { approveDayRange, getDayApproval, unapproveDayRange } from '~/server/tforce-fns';
-import { Button } from './Button';
+import { Button, buttonClass } from './Button';
+import { WarningDiamond } from './WarningDiamond';
 import { useFormat } from './format';
 import { useToast } from './Toast';
 
@@ -21,6 +22,8 @@ export function ApproveDays({ operation, from, to, version }: { operation: strin
   const [state, setState] = useState<State | null>(null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
+  const [tip, setTip] = useState(false);
+  const tipId = useId();
   useEffect(() => {
     let live = true;
     void getDayApproval({ data: { operation, from, to } }).then((r) => { if (live) setState(r); });
@@ -56,9 +59,20 @@ export function ApproveDays({ operation, from, to, version }: { operation: strin
         </span>
       )}
       {!all && state.approved.length > 0 && <span className="ad-status muted">{t('ad.some', { n: state.approved.length, total: state.days })}</span>}
-      {!all && <Button variant="primary" disabled={busy} disabledReason={state.canApprove ? undefined : reason} onClick={() => act(approveDayRange, 'ad.done')}>
-        {from === to ? t('ad.approveDay', { day: short(from) }) : t('ad.approveRange', { start: short(from), end: short(to) })}
-      </Button>}
+      {!all && (() => {
+        // Why it can't be approved yet shows as a note only on hover, focus or a tap: it takes no room (Dec 9 2026).
+        const blocked = !state.canApprove;
+        return (
+          <span className="ad-approve" onMouseLeave={() => setTip(false)}>
+            <button type="button" className={buttonClass('primary')} aria-disabled={blocked || busy}
+              aria-describedby={blocked && reason ? tipId : undefined} onBlur={() => setTip(false)}
+              onClick={() => (blocked ? setTip((v) => !v) : busy ? undefined : void act(approveDayRange, 'ad.done'))}>
+              {from === to ? t('ad.approveDay', { day: short(from) }) : t('ad.approveRange', { start: short(from), end: short(to) })}
+            </button>
+            {blocked && reason && <span role="tooltip" id={tipId} className={tip ? 'ad-tip open' : 'ad-tip'}><WarningDiamond size={16} />{reason}</span>}
+          </span>
+        );
+      })()}
       {state.canUndo && <Button disabled={busy} onClick={() => act(unapproveDayRange, 'ad.undone')}>{t('ad.undo')}</Button>}
       {state.paid.length > 0 && <span className="ad-status muted">{t('ad.paidLocked')}</span>}
     </div>

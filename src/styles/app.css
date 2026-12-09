@@ -653,24 +653,22 @@ th.date-head > span + span, .date-head > span + span { font-size: 12px; font-wei
 .approve-days { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
 .approve-days .ad-status { min-height: 44px; display: inline-flex; align-items: center; font-size: 14px; }
 .approve-days .ad-status.ok { padding: 0 12px; border-radius: var(--r-md); background: var(--green-tint); color: var(--green); font-weight: 600; }
-.approve-days .btn-why { max-width: 300px; }
 /* Review header buttons ("Upload a report", "Approve…"): one row on a computer; on a phone one per line, full width. */
 .review-actions { align-items: center; }
-/* On a computer the reason it can't be approved yet sits beside the button, on the same line. */
-@media (min-width: 900px) {
-  .review-actions .approve-days { align-items: center; }
-  .review-actions .approve-days > div { display: flex; align-items: center; gap: 12px; }
-  .review-actions .approve-days .btn-why { margin-top: 0; max-width: 340px; }
-}
+/* "Approve" while it can't be approved: the reason is a note under the button on hover, focus or tap. */
+.ad-approve { position: relative; display: inline-flex; }
+.ad-tip { display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: max-content; max-width: 300px; gap: 8px; align-items: flex-start;
+  padding: 10px 12px; border-radius: var(--r-md); background: var(--ink, #1B2230); color: #fff; font-size: 13.5px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.ad-approve:hover .ad-tip, .ad-approve:focus-within .ad-tip, .ad-tip.open { display: flex; }
 @media (max-width: 899px) {
   /* Two buttons side by side; approving takes the whole width below them. */
   .review-actions { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
   .review-actions .approve-days { grid-column: 1 / -1; order: 2; }
-  .review-actions .btn, .review-actions .approve-days > div { width: 100%; }
+  .review-actions .btn, .review-actions .ad-approve { width: 100%; }
+  .ad-tip { left: 0; right: 0; max-width: none; width: auto; }
   .review-actions .btn { justify-content: center; }
   .review-actions .approve-days { flex-direction: column; align-items: stretch; }
   .review-actions .approve-days .ad-status { justify-content: center; }
-  .approve-days .btn-why { max-width: none; align-items: flex-start; }
   .period-bar .seg { width: 100%; }
   .period-bar .period-range { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
   .period-bar .period-range .input { width: 100%; min-width: 0; }
