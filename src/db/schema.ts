@@ -644,6 +644,18 @@ export const payPeriods = core.table('pay_periods', {
   createdBy: uuid('created_by_user_id').references(() => users.id),
 }, (t) => [uniqueIndex('period_op_start').on(t.operationId, t.startDate).where(sql`period_kind = 'regular'`)]);
 
+/**
+ * Days whose records the owner approved (client request, Dec 9 2026): any range, after the review. An
+ * approved day is locked; only approved days are paid. Undone by the owner while nothing in it is paid.
+ */
+export const approvedDays = core.table('approved_days', {
+  id: id('approved_day_id'),
+  operationId: uuid('operation_id').notNull().references(() => operations.id),
+  date: date('work_date').notNull(),
+  approvedBy: uuid('approved_by_user_id').notNull().references(() => users.id),
+  approvedAt: timestamp('approved_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('approved_day_op_date').on(t.operationId, t.date)]);
+
 export const payrollRuns = core.table('payroll_runs', {
   id: id('payroll_run_id'),
   payPeriodId: uuid('pay_period_id').notNull().references(() => payPeriods.id).unique(),

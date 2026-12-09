@@ -6,6 +6,7 @@ import { addDays, todayLA } from '~/domain/dates';
 import { getPending } from '~/server/tforce-fns';
 import { PageHead, Panel, RoutePlate, buttonClass, useFormat } from '~/ui';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
+import { ApproveDays } from '~/ui/ApproveDays';
 import { periodFor } from '~/domain/periods';
 import { Dialog } from '~/ui/Dialog';
 import { ExceptionList } from '~/ui/TforceExceptions';
@@ -68,6 +69,9 @@ function Pending() {
         </div>
       </Panel>
 
+      {dated && (search.client
+        ? <ApproveDays operation={search.client} from={search.from!} to={search.to!} version={data} />
+        : <p className="muted" style={{ margin: 0 }}>{t('ad.pickClient')}</p>)}
       {data.tooLong && <p className="notice" style={{ margin: 0 }}>{t('pd.tooLong')}</p>}
       {!search.only && data.ranges.map((r) => <RangeGrid key={r.code} range={r} from={search.from!} to={search.to!} />)}
 
@@ -139,7 +143,7 @@ function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: st
             <thead>
               <tr>
                 <th scope="col">{t('wk.route')}</th><th scope="col">{t('wk.driver')}</th>
-                {dates.map((d) => <th key={d} scope="col" className="cell date-head"><span>{f.date(d, { weekday: 'short' })}</span><span>{f.date(d, { day: 'numeric', month: 'short' })}</span></th>)}
+                {dates.map((d) => { const ok = range.weeks.some((w) => w.approved.includes(d)); return <th key={d} scope="col" className="cell date-head"><span>{ok && <span className="ok-mark" aria-hidden="true">✓ </span>}{f.date(d, { weekday: 'short' })}</span><span>{f.date(d, { day: 'numeric', month: 'short' })}</span>{ok && <span className="visually-hidden">{t('ad.approvedMark')}</span>}</th>; })}
                 <th scope="col" className="cell">{t('pd.total')}</th>
               </tr>
             </thead>

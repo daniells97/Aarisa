@@ -9,6 +9,7 @@ import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, Rou
 import { Dialog } from '~/ui/Dialog';
 import { ReviewTabs } from '~/ui/ReviewTabs';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
+import { ApproveDays } from '~/ui/ApproveDays';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 import { ExceptionList, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
 
@@ -88,13 +89,11 @@ function WeeklyCheck() {
               <Link to="/tforce/week/$weekId" params={{ weekId: addDays(week.week.start, 7) }} search={{ op: Route.useSearch().op }} aria-label={t('hs.nextWeek')}><Icon name="chevronRight" width={18} height={18} /></Link>
             </div>
             {upload()}
-            {hasReport && (approveReason
-              ? <Button id="approve-week" variant="primary" disabledReason={approveReason}>{t('wk.approve')}</Button>
-              : <Link className={buttonClass('primary')} to="/payroll/$runId" params={{ runId: week.runId }}>{t('wk.approve')}</Link>)}
           </div>
         } />
       <ReviewTabs start={week.week.start} version={week} />
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
+      {hasReport && <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />}
       {week.olderOpen > 0 && (
         <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={22} />
           <span>{t(week.olderOpen === 1 ? 'wk.olderOpenOne' : 'wk.olderOpen', { count: week.olderOpen, client: week.operation.name })}{' '}
@@ -177,7 +176,7 @@ function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d:
               <th scope="col">{t('wk.route')}</th><th scope="col">{t('wk.driver')}</th>
               {week.days.map((d) => (
                 <th key={d} scope="col" className={`cell${day === d ? ' day-on' : ''}`}>
-                  <button type="button" className="day-btn" aria-pressed={day === d} title={t('wk.dayFilterHint')} onClick={() => onDay(day === d ? null : d)}><span className="date-head"><span>{f.date(d, { weekday: 'short' })}</span><span>{f.date(d, { day: 'numeric', month: 'short' })}</span></span></button>
+                  <button type="button" className="day-btn" aria-pressed={day === d} title={t('wk.dayFilterHint')} onClick={() => onDay(day === d ? null : d)}><span className="date-head"><span>{week.approved.includes(d) && <span className="ok-mark" aria-hidden="true">✓ </span>}{f.date(d, { weekday: 'short' })}</span><span>{f.date(d, { day: 'numeric', month: 'short' })}</span>{week.approved.includes(d) && <span className="visually-hidden">{t('ad.approvedMark')}</span>}</span></button>
                 </th>
               ))}
               <th scope="col" className="cell">{t('wk.week')}</th>

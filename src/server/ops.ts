@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { operations, payPeriods, payrollRuns, rates, reportImports, serviceTiers, serviceTypes } from '~/db/schema';
+import { approvedDays, operations, payPeriods, payrollRuns, rates, reportImports, serviceTiers, serviceTypes } from '~/db/schema';
 import { periodFor, type PayCycle } from '~/domain/periods';
 import { type RateRow } from '~/domain/rates';
 import { RuleError } from './errors';
@@ -77,6 +77,9 @@ export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: str
   const p = periodFor(op.cycleAnchor, op.payCycle, date);
   const locked = await lockedPeriodStarts(tx, op.id, p.start, p.end);
   if (locked.has(p.start) || (await inLockedSpecial(tx, op.id, date))) throw new RuleError('period_locked');
+  // An approved day is locked too (the owner takes the approval back to change it).
+  const [ok] = await tx.select({ id: approvedDays.id }).from(approvedDays).where(and(eq(approvedDays.operationId, op.id), eq(approvedDays.date, date))).limit(1);
+  if (ok) throw new RuleError('day_approved');
 }
 
 /**

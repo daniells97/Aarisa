@@ -6,6 +6,7 @@ import { db } from '~/db/client';
 import { requireSignedIn } from './auth';
 import { read, run } from './fn';
 import { loadPending, loadReviewSummary } from './reviews';
+import { approveDays, dayApprovalState, unapproveDays } from './approvals';
 import { overviewOrder } from './overview';
 import { listOperations } from './ops';
 import { latestHovershipWeek } from './hovership';
@@ -79,3 +80,18 @@ export const resolveException = createServerFn({ method: 'POST' })
 export const resolveNoPieces = createServerFn({ method: 'POST' })
   .validator(z.object({ start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), operation }))
   .handler(({ data }) => run('exceptions.clear', (tx, actor) => resolveNoPiecesWeek(tx, actor, data.start, data.operation)));
+
+const dayRange = z.object({ operation: z.string().regex(/^[a-z0-9_]{1,40}$/), from: isoDate, to: isoDate });
+
+/** Approval state of any dates (approved, pending, what blocks approving). */
+export const getDayApproval = createServerFn({ method: 'GET' })
+  .validator(dayRange)
+  .handler(({ data }) => read('payroll.view', (tx, actor) => dayApprovalState(tx, actor, data)));
+
+export const approveDayRange = createServerFn({ method: 'POST' })
+  .validator(dayRange)
+  .handler(({ data }) => run('payroll.approve', (tx, actor) => approveDays(tx, actor, data)));
+
+export const unapproveDayRange = createServerFn({ method: 'POST' })
+  .validator(dayRange)
+  .handler(({ data }) => run('payroll.approve', (tx, actor) => unapproveDays(tx, actor, data)));

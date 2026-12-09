@@ -13,6 +13,7 @@ import {
 
 import { ReviewTabs } from '~/ui/ReviewTabs';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
+import { ApproveDays } from '~/ui/ApproveDays';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 
 type Week = Awaited<ReturnType<typeof getHovershipWeek>>;
@@ -93,6 +94,7 @@ function HovershipWeek() {
       />
       <ReviewTabs start={week.week.start} version={week} />
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
+      <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('hs.upload')} />
       {uploadError && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{uploadError}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('hs.locked')}</p>}

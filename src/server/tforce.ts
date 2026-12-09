@@ -8,6 +8,7 @@ import { assertCan, type Actor } from './actor';
 import { audit, type AuditEntry } from './audit';
 import { assignNewDriver, assignRoute, markOffToday, moveToCode, type PayeeInput } from './daily';
 import { RuleError } from './errors';
+import { approvedDates } from './approvals';
 import { assertNotLocked, getOperation, lockedPeriodStarts, operationFor } from './ops';
 import { payeeNameMaps, routeOwners } from './people';
 import { refreshWeeklyLines } from './settlements';
@@ -281,6 +282,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
     showMoney: money, // what a driver is paid beyond the report is the owner's call
     importState: imports[0] ? { status: imports[0].status, fileName: imports[0].fileName, receivedAt: imports[0].receivedAt?.toISOString() ?? null, channel: imports[0].channel, problems: (imports[0].problems ?? {}) as ImportProblems } : null,
     lastImportAt: lastImport?.receivedAt?.toISOString() ?? null,
+    approved: [...(await approvedDates(tx, op.id, start, addDays(start, 6)))].sort(),
     // Differences left open in earlier weeks (the screen points to them).
     olderOpen: (await tx.select({ n: sql<number>`count(*)::int` }).from(exceptions)
       .where(and(eq(exceptions.operationId, op.id), eq(exceptions.status, 'open'), lt(exceptions.date, start))))[0]?.n ?? 0,

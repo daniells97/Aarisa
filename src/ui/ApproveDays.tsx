@@ -1,0 +1,66 @@
+import { useEffect, useState } from 'react';
+import { useRouter } from '@tanstack/react-router';
+import { useT, type MessageKey } from '~/i18n';
+import { approveDayRange, getDayApproval, unapproveDayRange } from '~/server/tforce-fns';
+import { Button } from './Button';
+import { useFormat } from './format';
+import { useToast } from './Toast';
+
+type State = Awaited<ReturnType<typeof getDayApproval>>;
+
+/**
+ * Approve the records of the dates on screen (client request, Dec 9 2026): one day, a week, Dec 1–10…
+ * Approved days are locked and only they are paid. Owner only; the owner can take it back until it's paid.
+ */
+export function ApproveDays({ operation, from, to, version }: { operation: string; from: string; to: string; version?: unknown }) {
+  const t = useT();
+  const f = useFormat();
+  const toast = useToast();
+  const router = useRouter();
+  const [state, setState] = useState<State | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void getDayApproval({ data: { operation, from, to } }).then((r) => { if (live) setState(r); });
+    return () => { live = false; };
+  }, [operation, from, to, version, tick]);
+  if (!state) return null;
+
+  const short = (d: string) => f.date(d, { day: 'numeric', month: 'short' });
+  const what = from === to ? t('ad.theDay', { day: short(from) }) : t('ad.theRange', { start: short(from), end: short(to) });
+  const all = state.pending.length === 0;
+  const reason = state.blockers.openExceptions
+    ? t(state.blockers.openExceptions === 1 ? 'ad.blockOpenOne' : 'ad.blockOpen', { count: state.blockers.openExceptions })
+    : state.blockers.missingReport.length
+      ? t('ad.blockReport', { days: state.blockers.missingReport.slice(0, 4).map(short).join(', ') + (state.blockers.missingReport.length > 4 ? '…' : '') })
+      : !state.owner ? t('pay.ownerOnly') : undefined;
+
+  const act = async (fn: (a: { data: { operation: string; from: string; to: string } }) => Promise<{ ok: true } | { ok: false; code: string }>, ok: MessageKey) => {
+    setBusy(true);
+    try {
+      const res = await fn({ data: { operation, from, to } });
+      if (!res.ok) return toast(t(`error.${res.code}` as MessageKey));
+      toast(t(ok));
+      setTick((x) => x + 1);
+      await router.invalidate();
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="approve-days row" role="group" aria-label={t('ad.label')}>
+      <span className="ad-status">
+        {all
+          ? <><strong>✓ {t('ad.allApproved', { what })}</strong>{state.approvedBy && state.approvedAt && <span className="muted"> · {t('ad.by', { who: state.approvedBy, when: f.dateTime(state.approvedAt) })}</span>}</>
+          : state.approved.length
+            ? t('ad.some', { n: state.approved.length, total: state.days })
+            : t('ad.none')}
+      </span>
+      {!all && <Button variant="primary" disabled={busy} disabledReason={state.canApprove ? undefined : reason} onClick={() => act(approveDayRange, 'ad.done')}>
+        {from === to ? t('ad.approveDay', { day: short(from) }) : t('ad.approveRange', { start: short(from), end: short(to) })}
+      </Button>}
+      {state.canUndo && <Button disabled={busy} onClick={() => act(unapproveDayRange, 'ad.undone')}>{t('ad.undo')}</Button>}
+      {state.paid.length > 0 && <span className="muted">{t('ad.paidLocked')}</span>}
+    </div>
+  );
+}

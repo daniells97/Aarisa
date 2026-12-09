@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import {
-  clientContacts, clients, dayListSends, driverClientCodes, driverUsualSortCodes, exceptions, extraJobs, operations, otherRevenues, payPeriods, paymentsReceived,
+  approvedDays, clientContacts, clients, dayListSends, driverClientCodes, driverUsualSortCodes, exceptions, extraJobs, operations, otherRevenues, payPeriods, paymentsReceived,
   rateAgreements, rates, reportImports, reportLayoutColumns, reportLayouts, revenueTypes, routeExecutions, routeOwnerships, routeUsualSortCodes, routes,
   serviceTiers, serviceTypes, settlementLines, sortCodes, workRecords,
 } from '~/db/schema';
@@ -261,7 +261,7 @@ export async function saveLayout(tx: Tx, actor: Actor, operationId: string, colu
 
 /** Anything that happened under a contract: once there is, it can be closed but never deleted. */
 async function contractHasData(tx: Tx, opId: string) {
-  const byOp = [routeExecutions, reportImports, otherRevenues, exceptions, payPeriods, settlementLines, paymentsReceived, dayListSends] as const;
+  const byOp = [routeExecutions, reportImports, otherRevenues, exceptions, approvedDays, payPeriods, settlementLines, paymentsReceived, dayListSends] as const;
   for (const t of byOp) {
     if ((await tx.select({ x: sql`1` }).from(t).where(eq(t.operationId, opId)).limit(1)).length) return true;
   }

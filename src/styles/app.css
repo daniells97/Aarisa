@@ -642,3 +642,6 @@ th.date-head { display: table-cell; }
 th.date-head > span { display: block; }
 th.date-head > span + span, .date-head > span + span { font-size: 12px; font-weight: 400; color: var(--text-muted, #667); }
 .day-btn[aria-pressed='true'] .date-head > span + span { color: #fff; }
+.approve-days { gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--line, #dde); border-radius: 12px; background: var(--surface, #fff); }
+.approve-days .ad-status { flex: 1; min-width: 200px; }
+.ok-mark { color: var(--ok, #1a7f45); font-weight: 700; }
