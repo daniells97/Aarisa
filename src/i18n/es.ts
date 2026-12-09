@@ -1616,4 +1616,6 @@ export const es: Record<MessageKey, string> = {
   "error.nothing_changed": "No hubo cambios.",
   "error.record_removed": "Este registro fue eliminado. Restáuralo primero.",
   "wk.cellEditHint": "Abre este registro para corregirlo o eliminarlo",
+  "ov.generalTitle": "Indicadores generales",
+  "ov.noteResolved": "Nota de {name} marcada como resuelta",
 };

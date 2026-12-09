@@ -1,10 +1,12 @@
-import type { ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useState, type ReactNode } from 'react';
+import { Link, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
 import type { NeedItem } from '~/server/overview';
 import type { getOverview } from '~/server/overview-fns';
 import { PageHead } from './AppShell';
-import { buttonClass } from './Button';
+import { Button, buttonClass } from './Button';
+import { resolveDriverNote } from '~/server/ledger-fns';
+import { useToast } from './Toast';
 import { Icon } from './icons';
 import { Figures, Panel } from './Panel';
 import { WarningDiamond } from './WarningDiamond';
@@ -42,8 +44,6 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
   const pct = data.figures.profitChangePct;
   const max = Math.max(1, ...data.perDay.map((d) => d.total));
   const ops = data.ops;
-  // "4,910 T-Force, 2,553 Hovership, 0 METRICS": each client's share of a figure.
-  const split = (f1: (o: (typeof ops)[number]) => number) => ops.length > 1 ? ops.map((o) => `${f.number(f1(o))} ${o.name}`).join(', ') : undefined;
   const paid = ops.filter((o) => o.driversCents != null).map((o) => o.name);
   const later = ops.filter((o) => o.driversCents == null).map((o) => o.name);
   const owedNote = !paid.length ? undefined : later.length ? t('ov.owedNoteSome', { done: paid.join(', '), later: later.join(', ') }) : paid.join(', ');
@@ -89,40 +89,43 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
             {data.ledger.owedCents > 0 && <p style={{ margin: 0 }}>{t(data.ledger.owing === 1 ? 'ov.owedLoansOne' : 'ov.owedLoans', { amount: f.money(data.ledger.owedCents), count: data.ledger.owing })}</p>}
             {data.ledger.notes.length > 0 && (
               <ul className="note-list">
-                {data.ledger.notes.map((n) => (
-                  <li key={n.id}><span><strong>{n.name}</strong>: {n.body}<span className="sub">{f.dateTime(n.at)}</span></span></li>
-                ))}
+                {data.ledger.notes.map((n) => <NoteRow key={n.id} note={n} canResolve={data.ledger.canResolve} />)}
               </ul>
             )}
           </div>
         </Panel>
       )}
 
-      <Panel>
+      {/* General indicators: totals of every client. A figure only some clients have (revenue and profit while a
+          client's rates aren't loaded) is shown in that client's block, not here (client request, Dec 9 2026). */}
+      <Panel title={t('ov.generalTitle')}>
         <Figures items={[
-          { label: t('ov.packages'), value: f.number(data.figures.packages), note: split((o) => o.units) },
-          { label: t('ov.routeDays'), value: f.number(data.figures.routeDays), note: split((o) => o.routeDays) },
-          { label: t('ov.drivers'), value: f.number(data.figures.drivers), note: split((o) => o.drivers) },
-          ...(data.showMoney && data.figures.revenueCents != null ? [{ label: profitOf ? t('ov.revenueOf', { client: profitOf }) : t('ov.revenue'), value: f.money(data.figures.revenueCents) }] : []),
+          { label: t('ov.packages'), value: f.number(data.figures.packages) },
+          { label: t('ov.routeDays'), value: f.number(data.figures.routeDays) },
+          { label: t('ov.drivers'), value: f.number(data.figures.drivers) },
           { label: t('ov.owed'), value: f.money(data.figures.owedCents), note: owedFull },
           { label: t('ov.bonuses'), value: f.money(data.figures.bonusCents) },
-          ...(data.showMoney ? [{
-            label: profitOf ? t('ov.profitOf', { client: profitOf }) : t('ov.profitAll'),
+          ...(data.showMoney && !profitOf && data.figures.revenueCents != null ? [{ label: t('ov.revenue'), value: f.money(data.figures.revenueCents) }] : []),
+          ...(data.showMoney && !profitOf && data.figures.profitCents != null ? [{
+            label: t('ov.profitAll'),
             value: <span className={(data.figures.profitCents ?? 0) < 0 ? 'neg' : undefined}>{f.money(data.figures.profitCents)}</span>,
             note: pct == null ? undefined : pct === 0 ? t(m ? 'ov.sameMonth' : 'ov.same') : t(pct > 0 ? (m ? 'ov.upMonth' : 'ov.up') : (m ? 'ov.downMonth' : 'ov.down'), { pct: Math.abs(pct) }),
           }] : []),
         ]} />
       </Panel>
 
-      <div className="grid-2" style={{ alignItems: 'start' }}>
+      <div className="ov-split">
         <Panel title={t('ov.byDay')} id="by-day">
-          <div className="panel-body">
+          <div className="panel-body chart-body">
             <div className={m ? 'bars bars-month' : 'bars'} aria-hidden="true">
               {data.perDay.map((d) => (
                 <div key={d.date} className="bar-col">
-                  {!m && <span className="num bar-label">{d.total ? f.number(d.total) : ''}</span>}
-                  <span className="bar-stack">
-                    {ops.map((o, i) => (d.byOp[o.code] ?? 0) > 0 && <span key={o.code} className="bar-seg" style={{ height: `${Math.round(((d.byOp[o.code] ?? 0) / max) * 150)}px`, background: chartColor(i) }} />)}
+                  <span className="bar-area">
+                    {!m && <span className="num bar-label">{d.total ? f.number(d.total) : ''}</span>}
+                    {/* The bars fill the height the panel has, next to the clients' block. */}
+                    <span className="bar-stack" style={{ height: `${(d.total / max) * 100}%` }}>
+                      {ops.map((o, i) => (d.byOp[o.code] ?? 0) > 0 && <span key={o.code} className="bar-seg" style={{ flexGrow: d.byOp[o.code] ?? 0, background: chartColor(i) }} />)}
+                    </span>
                   </span>
                   <span className="bar-day">{m ? (d.date.endsWith('-01') || Number(d.date.slice(8)) % 7 === 1 ? Number(d.date.slice(8)) : '') : f.date(d.date, { weekday: 'short' })}</span>
                 </div>
@@ -233,6 +236,30 @@ function Need({ item }: { item: NeedItem }) {
       <WarningDiamond />
       <div style={{ flex: 1, minWidth: 0 }}><strong>{title}</strong><span className="sub" style={{ fontSize: 14 }}>{body}</span></div>
       {action}
+    </li>
+  );
+}
+
+/** An open driver note, with "Mark resolved" for who may (client request, Dec 9 2026). */
+function NoteRow({ note, canResolve }: { note: Data['ledger']['notes'][number]; canResolve: boolean }) {
+  const t = useT();
+  const f = useFormat();
+  const toast = useToast();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const resolve = async () => {
+    setBusy(true);
+    try {
+      const res = await resolveDriverNote({ data: { id: note.id, resolved: true } });
+      if (!res.ok) return toast(t(`error.${res.code}` as MessageKey));
+      toast(t('ov.noteResolved', { name: note.name }));
+      await router.invalidate();
+    } finally { setBusy(false); }
+  };
+  return (
+    <li>
+      <span style={{ flex: 1 }}><strong>{note.name}</strong>: {note.body}<span className="sub">{f.dateTime(note.at)}</span></span>
+      {canResolve && <Button size="sm" disabled={busy} onClick={() => void resolve()}>{t('df.resolve')}</Button>}
     </li>
   );
 }

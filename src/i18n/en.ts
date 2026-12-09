@@ -1614,6 +1614,8 @@ export const en = {
   "error.nothing_changed": "Nothing changed.",
   "error.record_removed": "This record was removed. Restore it first.",
   "wk.cellEditHint": "Open this record to correct or remove it",
+  "ov.generalTitle": "General indicators",
+  "ov.noteResolved": "Note from {name} marked resolved",
 } as const;
 
 export type MessageKey = keyof typeof en;

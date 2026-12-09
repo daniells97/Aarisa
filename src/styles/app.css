@@ -703,3 +703,15 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 @media (max-width: 899px) {
   .rr-actions > .btn { flex: 1 1 100%; justify-content: center; }
 }
+
+/* Overview (client request, Dec 9 2026): general indicators, then the day-by-day chart with each client's block beside it.
+   The chart fills the height of that block. */
+.ov-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.ov-split > .panel { display: flex; flex-direction: column; }
+.ov-split .chart-body { flex: 1; display: flex; flex-direction: column; }
+.ov-split .bars { flex: 1; height: auto; min-height: 220px; }
+.bar-area { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 0; }
+.bar-area .bar-label { margin-bottom: 6px; }
+.bar-area .bar-stack { min-height: 0; }
+.bar-seg { flex-basis: 0; }
+@media (max-width: 899px) { .ov-split { grid-template-columns: 1fr; } }

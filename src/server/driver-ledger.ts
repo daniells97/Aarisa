@@ -152,6 +152,8 @@ export async function ledgerOverview(tx: Tx, actor: Actor, today: string) {
     notes: notes.map((n) => ({ id: n.id, driverId: n.driverId, name: names.get(n.driverId) ?? '', body: n.body, at: n.createdAt.toISOString() })),
     owedCents: open.reduce((s, l) => s + l.balanceCents, 0),
     owing: new Set(open.map((l) => l.driverId)).size,
+    // Whoever writes notes can mark them resolved from the overview too (client request, Dec 9 2026).
+    canResolve: can(actor.role, 'drivers.confirm_today'),
   };
 }
 
