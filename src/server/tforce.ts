@@ -235,6 +235,8 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
       driver: payees.size === 1 && !missing ? [...payees][0]! : null, drivers: payees.size,
       contractorRoute: !!owners.get(routeRows.find((r) => r.code === g.route)?.id ?? ''),
       flags: shownDays.map((d) => flagged.has(`${g.route}|${d}`)),
+      // Who drove each day, for grids over other dates (one day, two weeks…).
+      dayDrivers: shownDays.map((d) => { const w = rows.find((x) => x.date === d); return w ? payeeName(w) : null; }),
     };
   });
 

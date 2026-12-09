@@ -637,3 +637,8 @@ li.new-record { background: var(--brand-tint); display: flex; flex-direction: co
 .grid-table td.day-off { opacity: .35; }
 .rv-bar { gap: 16px; align-items: center; flex-wrap: wrap; }
 .rv-pending { font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
+.date-head { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+th.date-head { display: table-cell; }
+th.date-head > span { display: block; }
+th.date-head > span + span, .date-head > span + span { font-size: 12px; font-weight: 400; color: var(--text-muted, #667); }
+.day-btn[aria-pressed='true'] .date-head > span + span { color: #fff; }

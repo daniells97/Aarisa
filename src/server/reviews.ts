@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { exceptions } from '~/db/schema';
-import { weekStart } from '~/domain/dates';
+import { addDays, weekStart } from '~/domain/dates';
 import type { Actor } from './actor';
 import { listOperations } from './ops';
 import { overviewOrder } from './overview';
@@ -47,11 +47,27 @@ export async function loadPending(tx: Tx, actor: Actor, range: { from?: string; 
     .orderBy(asc(exceptions.date)) : [];
   const lists = [];
   const reports = [];
+  // A chosen day or range (up to ~3 months) also brings the pieces grid of daily-list clients for those dates.
+  const ranges = [];
+  const days = range.from && range.to && range.to >= range.from ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000) + 1 : 0;
+  const cache = new Map<string, Awaited<ReturnType<typeof loadTforceWeek>>>();
+  const weekOf = async (code: string, start: string) => {
+    const k = `${code}|${start}`;
+    if (!cache.has(k)) cache.set(k, await loadTforceWeek(tx, actor, start, code));
+    return cache.get(k)!;
+  };
+  if (days > 0 && days <= 93) {
+    for (const o of ops.filter((x) => x.driverSource === 'daily_list')) {
+      const weeks = [];
+      for (let w = weekStart(range.from!); w <= range.to!; w = addDays(w, 7)) weeks.push(await weekOf(o.code, w));
+      ranges.push({ code: o.code, name: o.name, op: o.op, weeks });
+    }
+  }
   for (const o of ops) {
     const mine = rows.filter((r) => r.operationId === o.id);
     if (o.driverSource === 'daily_list') {
       for (const start of [...new Set(mine.filter((r) => (LIST_TYPES as readonly string[]).includes(r.type)).map((r) => weekStart(r.date)))].sort()) {
-        lists.push({ code: o.code, name: o.name, op: o.op, start, week: await loadTforceWeek(tx, actor, start, o.code) });
+        lists.push({ code: o.code, name: o.name, op: o.op, start, week: await weekOf(o.code, start) });
       }
     } else {
       for (const r of mine.filter((x) => x.type === 'unknown_driver_code')) {
@@ -60,7 +76,7 @@ export async function loadPending(tx: Tx, actor: Actor, range: { from?: string; 
       }
     }
   }
-  return { lists, reports, from: range.from ?? null, to: range.to ?? null };
+  return { lists, reports, ranges, tooLong: days > 93, from: range.from ?? null, to: range.to ?? null };
 }
 
 /** Open differences per client in weeks before `start` (the Overview says so, not only the week shown). */

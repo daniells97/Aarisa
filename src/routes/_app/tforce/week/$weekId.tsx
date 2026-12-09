@@ -169,7 +169,7 @@ function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d:
               <th scope="col">{t('wk.route')}</th><th scope="col">{t('wk.driver')}</th>
               {week.days.map((d) => (
                 <th key={d} scope="col" className={`cell${day === d ? ' day-on' : ''}`}>
-                  <button type="button" className="day-btn" aria-pressed={day === d} title={t('wk.dayFilterHint')} onClick={() => onDay(day === d ? null : d)}>{f.date(d, { weekday: 'short' })}</button>
+                  <button type="button" className="day-btn" aria-pressed={day === d} title={t('wk.dayFilterHint')} onClick={() => onDay(day === d ? null : d)}><span className="date-head"><span>{f.date(d, { weekday: 'short' })}</span><span>{f.date(d, { day: 'numeric', month: 'short' })}</span></span></button>
                 </th>
               ))}
               <th scope="col" className="cell">{t('wk.week')}</th>
