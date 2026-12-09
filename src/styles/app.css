@@ -807,13 +807,15 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 
 .pdt-toggle { display: none; }
 @media (max-width: 899px) {
-  .pdt-side .panel-head { display: none; }
-  .pdt-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 16px; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-  .pdt-toggle-do { color: var(--brand); font-weight: 600; text-decoration: underline; }
-  .pdt-side:not(.open) .pdt-filters { display: none; }
-  .pdt-side.open .pdt-toggle { border-bottom: 1px solid var(--line); }
+  .pdt-side .panel-head { padding-bottom: 0; }
+  .pdt-filters { gap: 12px !important; }
+  .pdt-group legend { margin-bottom: 6px; }
+  .pdt-presets { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px; scrollbar-width: none; }
+  .pdt-presets .chip { flex: none; min-height: 44px; }
   .pdt-clients { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pdt-radio { border-color: var(--control); border-radius: 999px; min-height: 44px; }
+  .pdt-radio { border-color: var(--control); border-radius: 999px; min-height: 44px; padding: 0 14px; }
+  .pdt-radio input { position: absolute; opacity: 0; pointer-events: none; }
+  .pdt-radio:focus-within { outline: 3px solid var(--focus, var(--brand)); outline-offset: 2px; }
 }
 .pdt-body > *, .pdt-person, .pdt-list { min-width: 0; }
 .pdt-table td:first-child { white-space: nowrap; }

@@ -46,8 +46,6 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   const navigate = useNavigate();
   const clientName = useClientName();
   const [q, setQ] = useState('');
-  // On a phone the filters fold into one bar that says what is chosen (Dec 9 2026).
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const go = (s: { from?: string; to?: string; client?: string }) =>
     void navigate({ to: '/payroll', search: (prev: Record<string, unknown>) => ({ ...prev, ...s }) as never });
   const today = todayLA();
@@ -58,12 +56,9 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
 
   return (
     <div className="pdt-layout">
-      <aside className={filtersOpen ? 'pdt-side open' : 'pdt-side'} aria-label={t('pdt.filters')}>
+      {/* On a phone the filters stay in sight, compact (client request, Dec 9 2026: folded, they weren't seen). */}
+      <aside className="pdt-side" aria-label={t('pdt.filters')}>
         <Panel title={t('pdt.filters')}>
-          <button type="button" className="pdt-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>
-            <span><strong>{range}</strong><span className="sub">{client === 'all' ? t('pdt.allClients') : clientName(client)}</span></span>
-            <span className="pdt-toggle-do">{t(filtersOpen ? 'pdt.hideFilters' : 'pdt.change')}</span>
-          </button>
           <div className="panel-body stack pdt-filters" style={{ gap: 16 }}>
             <fieldset className="pdt-group">
               <legend>{t('pdt.dates')}</legend>
