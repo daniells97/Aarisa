@@ -20,6 +20,10 @@ export interface RunItem extends Payee {
   extraJob?: boolean;
   /** A correction for an earlier, closed period (an accepted claim): pay only, no day, no revenue. */
   correction?: boolean;
+  /** Where it comes from, for the detail by driver (not used in the totals). */
+  executionId?: string;
+  routeId?: string | null;
+  extraJobId?: string | null;
 }
 
 export interface PayrollLine extends Payee {

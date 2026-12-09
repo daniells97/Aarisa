@@ -65,7 +65,7 @@ function RunPage() {
               const res = await removePayment({ data: { runId: run.runId } });
               if (!res.ok) return toast(t(`error.${res.code}` as MessageKey));
               toast(t('pm.deleted'));
-              await navigate({ to: '/payroll' });
+              await navigate({ to: '/payroll', search: { show: 'payments' } });
             }}>{t('pm.delete')}</Button>}
             {run.canReopen && <Button onClick={() => act(() => reopen({ data: { runId: run.runId } }), 'pay.reopened')}>{t('pay.reopen')}</Button>}
             {run.canMarkPaid && <Button onClick={() => act(() => markPaid({ data: { runId: run.runId } }), 'pay.markedPaid')}>{t('pay.markPaid')}</Button>}

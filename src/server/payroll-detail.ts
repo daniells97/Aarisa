@@ -1,0 +1,143 @@
+import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import type { Tx } from '~/db/client';
+import { approvedDays, extraJobView, payPeriods, payrollRuns, routes, serviceTypes } from '~/db/schema';
+import { payeeKey } from '~/domain/payroll';
+import { assertCan, type Actor } from './actor';
+import { loansOf } from './driver-ledger';
+import { listOperations } from './ops';
+import { workItems } from './payroll';
+import { payeeNameMaps } from './people';
+
+/** Longest range the payroll detail reads at once. */
+export const PAYROLL_DETAIL_MAX_DAYS = 366;
+
+type DayState = 'not_approved' | 'approved' | 'paid';
+
+/**
+ * Payroll by driver for any dates and one client or all of them (client request, Dec 9 2026): each person's
+ * routes and days, extra jobs, bonuses, loans and advances, and where the money stands (not approved, approved
+ * to pay, paid). It reads the same work and rates as a payment; it changes nothing. Driver pay only: no client
+ * rates, revenue or profit, so it is the same for every role that sees payroll.
+ */
+export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: string; to: string; operation?: string }) {
+  assertCan(actor, 'payroll.view');
+  const ops = (await listOperations(tx, { withClosed: true })).filter((o) => !input.operation || o.code === input.operation);
+  const names = await payeeNameMaps(tx);
+
+  type Person = {
+    key: string; driverId: string | null; contractorId: string | null; name: string; contractor: boolean;
+    clients: Set<string>;
+    routes: Map<string, { client: string; code: string; days: number; units: number; payCents: number }>;
+    days: { date: string; client: string; route: string | null; units: number; workCents: number; bonusCents: number; state: DayState; missingRate: boolean }[];
+    extras: { date: string; client: string; service: string; serviceEs: string | null; order: string | null; note: string | null; payCents: number; state: DayState }[];
+  };
+  const people = new Map<string, Person>();
+
+  for (const op of ops) {
+    const { items } = await workItems(tx, op, input.from, input.to);
+    if (!items.length) continue;
+    const approved = await tx.select({ date: approvedDays.date, runStatus: payrollRuns.status, kind: payPeriods.kind })
+      .from(approvedDays).leftJoin(payrollRuns, eq(payrollRuns.id, approvedDays.payrollRunId)).leftJoin(payPeriods, eq(payPeriods.id, payrollRuns.payPeriodId))
+      .where(and(eq(approvedDays.operationId, op.id), gte(approvedDays.date, input.from), lte(approvedDays.date, input.to)));
+    const stateOf = new Map<string, DayState>(approved.map((a) => [a.date, a.runStatus === 'approved' || a.runStatus === 'paid' ? 'paid' : 'approved']));
+    const routeIds = [...new Set(items.map((i) => i.routeId).filter((x): x is string => !!x))];
+    const codes = new Map(routeIds.length ? (await tx.select({ id: routes.id, code: routes.code }).from(routes).where(inArray(routes.id, routeIds))).map((r) => [r.id, r.code]) : []);
+    const jobIds = [...new Set(items.map((i) => i.extraJobId).filter((x): x is string => !!x))];
+    const jobs = new Map(jobIds.length ? (await tx.select({ id: extraJobView.id, order: extraJobView.orderNumber, note: extraJobView.note, service: serviceTypes.name, serviceEs: serviceTypes.nameEs })
+      .from(extraJobView).innerJoin(serviceTypes, eq(serviceTypes.id, extraJobView.serviceTypeId)).where(inArray(extraJobView.id, jobIds))).map((j) => [j.id, j]) : []);
+
+    for (const i of items) {
+      if (i.correction) continue;
+      const key = payeeKey(i);
+      const p: Person = people.get(key) ?? {
+        key, driverId: i.driverId, contractorId: i.contractorId, contractor: !!i.contractorId,
+        name: (i.driverId ? names.driver.get(i.driverId) : i.contractorId ? names.contractor.get(i.contractorId) : null) ?? '',
+        clients: new Set<string>(), routes: new Map(), days: [], extras: [],
+      };
+      p.clients.add(op.code);
+      const state = stateOf.get(i.date) ?? 'not_approved';
+      if (i.extraJob) {
+        const j = i.extraJobId ? jobs.get(i.extraJobId) : undefined;
+        p.extras.push({ date: i.date, client: op.code, service: j?.service ?? '', serviceEs: j?.serviceEs ?? null, order: j?.order ?? null, note: j?.note ?? null, payCents: i.payCents, state });
+      } else {
+        const code = i.routeId ? codes.get(i.routeId) ?? null : null;
+        const units = i.packages + i.stops;
+        p.days.push({ date: i.date, client: op.code, route: code, units, workCents: i.payCents - i.bonusCents, bonusCents: i.bonusCents, state, missingRate: i.missingRate });
+        const rk = `${op.code}|${code ?? ''}`;
+        const r = p.routes.get(rk) ?? { client: op.code, code: code ?? '', days: 0, units: 0, payCents: 0 };
+        r.days++; r.units += units; r.payCents += i.payCents - i.bonusCents;
+        p.routes.set(rk, r);
+      }
+      people.set(key, p);
+    }
+  }
+
+  // Loans and advances: what each driver still owes, what was given and what was taken back in these dates.
+  const driverIds = [...people.values()].map((p) => p.driverId).filter((x): x is string => !!x);
+  const loans = await loansOf(tx, driverIds);
+  const loanOf = new Map<string, { owedCents: number; givenCents: number; repaidCents: number; items: { kind: string; givenOn: string; amountCents: number; balanceCents: number; note: string | null; repaidInRangeCents: number }[] }>();
+  for (const l of loans) {
+    const repaidIn = l.repayments.filter((r) => r.periodStart && r.periodStart <= input.to && (r.periodEnd ?? r.periodStart) >= input.from).reduce((s, r) => s + r.amountCents, 0);
+    const given = l.givenOn >= input.from && l.givenOn <= input.to;
+    if (l.balanceCents <= 0 && !given && !repaidIn) continue;
+    const e = loanOf.get(l.driverId) ?? { owedCents: 0, givenCents: 0, repaidCents: 0, items: [] };
+    e.owedCents += Math.max(0, l.balanceCents);
+    if (given) e.givenCents += l.amountCents;
+    e.repaidCents += repaidIn;
+    e.items.push({ kind: l.kind, givenOn: l.givenOn, amountCents: l.amountCents, balanceCents: l.balanceCents, note: l.note, repaidInRangeCents: repaidIn });
+    loanOf.set(l.driverId, e);
+  }
+
+  const sum = <T,>(xs: T[], f: (x: T) => number) => xs.reduce((s, x) => s + f(x), 0);
+  const list = [...people.values()].map((p) => {
+    const days = p.days.sort((a, b) => a.date.localeCompare(b.date) || a.client.localeCompare(b.client));
+    const extras = p.extras.sort((a, b) => a.date.localeCompare(b.date));
+    const all = [...days.map((d) => ({ state: d.state, cents: d.workCents + d.bonusCents })), ...extras.map((x) => ({ state: x.state, cents: x.payCents }))];
+    const loan = p.driverId ? loanOf.get(p.driverId) ?? null : null;
+    const grossCents = sum(all, (x) => x.cents);
+    return {
+      key: p.key, driverId: p.driverId, contractorId: p.contractorId, name: p.name, contractor: p.contractor,
+      clients: [...p.clients].sort(),
+      routes: [...p.routes.values()].sort((a, b) => a.client.localeCompare(b.client) || a.code.localeCompare(b.code)),
+      days, extras,
+      routeDays: days.length,
+      units: sum(days, (d) => d.units),
+      workCents: sum(days, (d) => d.workCents),
+      bonusCents: sum(days, (d) => d.bonusCents),
+      extraCents: sum(extras, (x) => x.payCents),
+      grossCents,
+      repaidCents: loan?.repaidCents ?? 0,
+      netCents: grossCents - (loan?.repaidCents ?? 0),
+      notApprovedCents: sum(all.filter((x) => x.state === 'not_approved'), (x) => x.cents),
+      approvedCents: sum(all.filter((x) => x.state === 'approved'), (x) => x.cents),
+      paidCents: sum(all.filter((x) => x.state === 'paid'), (x) => x.cents),
+      missingRateDays: days.filter((d) => d.missingRate).length,
+      // The person's state goes by their days, not by money (a day without a rate is $0 but still not approved).
+      state: (all.some((x) => x.state === 'not_approved') ? 'not_approved' : all.some((x) => x.state === 'approved') ? 'approved' : 'paid') as DayState,
+      loans: loan,
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+
+  return {
+    from: input.from, to: input.to, operation: input.operation ?? null,
+    clients: ops.map((o) => o.code),
+    people: list,
+    totals: {
+      people: list.length,
+      routeDays: sum(list, (p) => p.routeDays),
+      units: sum(list, (p) => p.units),
+      extraJobs: sum(list, (p) => p.extras.length),
+      workCents: sum(list, (p) => p.workCents),
+      bonusCents: sum(list, (p) => p.bonusCents),
+      extraCents: sum(list, (p) => p.extraCents),
+      grossCents: sum(list, (p) => p.grossCents),
+      repaidCents: sum(list, (p) => p.repaidCents),
+      netCents: sum(list, (p) => p.netCents),
+      notApprovedCents: sum(list, (p) => p.notApprovedCents),
+      approvedCents: sum(list, (p) => p.approvedCents),
+      paidCents: sum(list, (p) => p.paidCents),
+      owedCents: sum(list, (p) => p.loans?.owedCents ?? 0),
+      missingRateDays: sum(list, (p) => p.missingRateDays),
+    },
+  };
+}

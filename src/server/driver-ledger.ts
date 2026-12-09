@@ -23,14 +23,14 @@ async function deductionType(tx: Tx) {
 }
 
 /** Loans with what was taken back and what is left, newest first. */
-async function loansOf(tx: Tx, driverIds?: string[]) {
+export async function loansOf(tx: Tx, driverIds?: string[]) {
   if (driverIds && !driverIds.length) return [];
   const loans = await tx.select().from(driverLoans).where(driverIds ? inArray(driverLoans.driverId, driverIds) : undefined).orderBy(desc(driverLoans.givenOn), desc(driverLoans.createdAt));
-  const repaid = loans.length ? await tx.select({ adj: payAdjustments, start: payPeriods.startDate, operationId: payPeriods.operationId, periodId: payPeriods.id })
+  const repaid = loans.length ? await tx.select({ adj: payAdjustments, start: payPeriods.startDate, end: payPeriods.endDate, operationId: payPeriods.operationId, periodId: payPeriods.id })
     .from(payAdjustments).leftJoin(payPeriods, eq(payPeriods.id, payAdjustments.payPeriodId))
     .where(inArray(payAdjustments.loanId, loans.map((l) => l.id))).orderBy(asc(payAdjustments.createdAt)) : [];
   return loans.map((l) => {
-    const back = repaid.filter((r) => r.adj.loanId === l.id).map((r) => ({ id: r.adj.id, amountCents: -Number(r.adj.amountCents), periodStart: r.start, operationId: r.operationId, periodId: r.periodId, at: r.adj.createdAt.toISOString() }));
+    const back = repaid.filter((r) => r.adj.loanId === l.id).map((r) => ({ id: r.adj.id, amountCents: -Number(r.adj.amountCents), periodStart: r.start, periodEnd: r.end, operationId: r.operationId, periodId: r.periodId, at: r.adj.createdAt.toISOString() }));
     const amount = Number(l.amountCents);
     return { id: l.id, driverId: l.driverId, kind: l.kind as LoanKind, amountCents: amount, givenOn: l.givenOn, note: l.note, repayments: back, balanceCents: amount - back.reduce((s, b) => s + b.amountCents, 0) };
   });

@@ -249,7 +249,7 @@ function Need({ item }: { item: NeedItem }) {
     case 'to_pay':
       title = t('ov.toPay', { count: item.count, client: item.client });
       body = t('ov.toPayBody', { range: rangeText(item, t, f) });
-      action = <Link className={buttonClass('secondary', 'sm')} to="/payroll">{t('ov.open')}</Link>;
+      action = <Link className={buttonClass('secondary', 'sm')} to="/payroll" search={{ show: 'payments' }}>{t('ov.open')}</Link>;
       break;
     case 'lost_day':
       title = t('ov.lostDay', { name: item.name, client: item.client });

@@ -36,3 +36,14 @@ export const setEarlier = createServerFn({ method: 'POST' })
 export const removePayment = createServerFn({ method: 'POST' })
   .validator(z.object({ runId }))
   .handler(({ data }) => run('payroll.approve', async (tx, actor) => { await deletePayment(tx, actor, data.runId); return true; }));
+
+/** Payroll by driver for any dates and one client or all (Dec 9 2026). */
+export const getPayrollDetail = createServerFn({ method: 'GET' })
+  .validator(z.object({ from: isoDate, to: isoDate, operation: z.string().regex(/^[a-z0-9_]{1,40}$/).optional() }))
+  .handler(({ data }) => read('payroll.view', async (tx, actor) => {
+    const { loadPayrollDetail, PAYROLL_DETAIL_MAX_DAYS } = await import('./payroll-detail');
+    const { addDays } = await import('~/domain/dates');
+    const to = data.to < data.from ? data.from : data.to;
+    const from = addDays(to, -(PAYROLL_DETAIL_MAX_DAYS - 1)) > data.from ? addDays(to, -(PAYROLL_DETAIL_MAX_DAYS - 1)) : data.from;
+    return loadPayrollDetail(tx, actor, { from, to, operation: data.operation });
+  }));

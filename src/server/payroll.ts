@@ -66,7 +66,7 @@ interface Snapshot {
  * executions pay pieces × the payee rate valid that day (a special rate first) plus their bonuses; extra
  * executions pay each job at its agreed amount and are not route days. Executions with no payee are not paid.
  */
-async function workItems(tx: Tx, op: Operation, from: string, to: string, opts: { dates?: Set<string>; driverId?: string } = {}) {
+export async function workItems(tx: Tx, op: Operation, from: string, to: string, opts: { dates?: Set<string>; driverId?: string } = {}) {
   const ctx = await valuationContext(tx, op.id);
   const inDates = (d: string) => !opts.dates || opts.dates.has(d);
   const executions = (await tx.select().from(executionView).where(and(eq(executionView.operationId, op.id), gte(executionView.date, from), lte(executionView.date, to))))
@@ -85,7 +85,7 @@ async function workItems(tx: Tx, op: Operation, from: string, to: string, opts: 
       // An extra job pays the amount agreed for it.
       for (const w of work) {
         const pay = w.pieces * (w.driverRateCents ?? 0), revenue = w.pieces * (w.clientRateCents ?? 0);
-        items.push({ ...payee, date: e.date, packages: 0, stops: 0, bonusCents: 0, extraJob: true, payCents: pay, revenueCents: revenue, missingRate: false });
+        items.push({ ...payee, executionId: e.id, routeId: e.routeId, extraJobId: w.extraJobId, date: e.date, packages: 0, stops: 0, bonusCents: 0, extraJob: true, payCents: pay, revenueCents: revenue, missingRate: false });
         snapshots.push({ record: w, values: { clientRateCents: w.clientRateCents, driverRateCents: w.driverRateCents, driverPayCents: pay, revenueCents: revenue } });
       }
       continue;
@@ -101,7 +101,7 @@ async function workItems(tx: Tx, op: Operation, from: string, to: string, opts: 
       snapshots.push({ record: w, values: { clientRateCents: r.clientCents, driverRateCents: r.driverCents, driverPayCents: w.pieces * r.driverCents, revenueCents: w.pieces * (r.clientCents ?? 0) } });
     }
     const c = counts(ctx, work.map((w) => ({ serviceTypeId: w.serviceTypeId, tierId: w.tierId, quantity: w.pieces })));
-    items.push({ ...payee, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, payCents: pay + bonus, revenueCents: revenue, missingRate: missing });
+    items.push({ ...payee, executionId: e.id, routeId: e.routeId, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, payCents: pay + bonus, revenueCents: revenue, missingRate: missing });
   }
   return { items, snapshots };
 }

@@ -1,16 +1,70 @@
 import { useState } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
+import { z } from 'zod';
+import { todayLA, weekStart, addDays } from '~/domain/dates';
+import { PayrollDetail } from '~/ui/PayrollDetail';
 import { PaymentForm } from '~/ui/PaymentForm';
 import { useT } from '~/i18n';
-import { getRuns } from '~/server/payroll-fns';
+import { getPayrollDetail, getRuns } from '~/server/payroll-fns';
 import { Button, PageHead, Panel, Pill, WarningDiamond, useFormat } from '~/ui';
 import { blockerText, rangeText, statusTone } from '~/ui/payroll-text';
 import { useClientName } from '~/ui/ClientNames';
 
-export const Route = createFileRoute('/_app/payroll/')({
-  loader: () => getRuns(),
-  component: PayrollList,
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const search = z.object({
+  show: z.enum(['payments']).optional(),
+  from: isoDate.optional(), to: isoDate.optional(),
+  client: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(),
 });
+
+/** The dates on screen: the ones chosen, or this week. */
+function datesOf(s: z.infer<typeof search>) {
+  const w = weekStart(todayLA());
+  const from = s.from ?? (s.to ? s.to : w);
+  const to = s.to ?? (s.from ? s.from : addDays(w, 6));
+  return to < from ? { from: to, to: from } : { from, to };
+}
+
+// Two tabs (client request, Dec 9 2026): payroll by driver for any dates and clients, and the payments.
+export const Route = createFileRoute('/_app/payroll/')({
+  validateSearch: search,
+  loaderDeps: ({ search: s }) => s,
+  loader: async ({ deps }) => {
+    const d = datesOf(deps);
+    const [runs, detail] = await Promise.all([
+      getRuns(),
+      deps.show === 'payments' ? null : getPayrollDetail({ data: { ...d, operation: deps.client } }),
+    ]);
+    return { ...runs, detail };
+  },
+  component: PayrollPage,
+});
+
+function PayrollPage() {
+  const t = useT();
+  const s = Route.useSearch();
+  const data = Route.useLoaderData();
+  const tab = s.show === 'payments' ? 'payments' : 'detail';
+  return (
+    <>
+      {tab === 'payments' ? <PayrollList /> : <PageHead title={t('pay.title')} lead={t('pdt.lead')} />}
+      {tab === 'detail' && <Tabs tab={tab} />}
+      {tab === 'detail' && data.detail && <PayrollDetail data={data.detail} operations={data.operations} client={s.client ?? 'all'} />}
+    </>
+  );
+}
+
+function Tabs({ tab }: { tab: 'detail' | 'payments' }) {
+  const t = useT();
+  return (
+    <nav className="tabs hist-tabs" aria-label={t('pdt.tabs')}>
+      <Link to="/payroll" search={(p: Record<string, unknown>) => ({ ...p, show: undefined }) as never} aria-current={tab === 'detail' ? 'page' : undefined}
+        activeOptions={{ includeSearch: true, explicitUndefined: true }}>{t('pdt.tab.detail')}</Link>
+      <Link to="/payroll" search={(p: Record<string, unknown>) => ({ ...p, show: 'payments' }) as never} aria-current={tab === 'payments' ? 'page' : undefined}
+        activeOptions={{ includeSearch: true, explicitUndefined: true }}>{t('pdt.tab.payments')}</Link>
+    </nav>
+  );
+}
 
 function PayrollList() {
   const t = useT();
@@ -48,6 +102,7 @@ function PayrollList() {
     <>
       <PageHead title={t('pay.title')} lead={t('pay.lead')}
         actions={canCreate && <Button variant="primary" onClick={() => setCreating(true)}>{t('pm.create')}</Button>} />
+      <Tabs tab="payments" />
       {creating && <PaymentForm operations={operations} onClose={() => setCreating(false)} />}
       <Panel title={t('pay.toPayTitle')} id="to-pay">
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
