@@ -32,6 +32,7 @@ export const uploadHovershipReport = createServerFn({ method: 'POST' })
     columnOverride: z.record(z.string().uuid(), z.string().max(100)).optional(),
     operation,
     xlsx: z.boolean().optional(), // an Excel file, sent as base64
+    repeat: z.enum(['replace', 'new_only']).optional(), // days already loaded: what the person chose after the preview
   }))
   .handler(({ data }) => run('reports.import', (tx, actor) => importHovership(tx, actor, fromExcel(data))));
 

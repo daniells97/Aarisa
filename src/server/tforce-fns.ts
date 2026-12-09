@@ -52,7 +52,7 @@ export const getTforceWeek = createServerFn({ method: 'GET' })
   .handler(({ data }) => read('payroll.view', (tx, actor) => loadTforceWeek(tx, actor, data.start, data.operation)));
 
 export const uploadTforceReport = createServerFn({ method: 'POST' })
-  .validator(z.object({ fileName: z.string().max(200), text: z.string().max(7_000_000), columnOverride: z.record(uuid, z.string().max(100)).optional(), operation, xlsx: z.boolean().optional() }))
+  .validator(z.object({ fileName: z.string().max(200), text: z.string().max(7_000_000), columnOverride: z.record(uuid, z.string().max(100)).optional(), operation, xlsx: z.boolean().optional(), repeat: z.enum(['replace', 'new_only']).optional() }))
   .handler(({ data }) => run('reports.import', (tx, actor) => importTforce(tx, actor, fromExcel(data))));
 
 export const notWrongCode = createServerFn({ method: 'POST' })

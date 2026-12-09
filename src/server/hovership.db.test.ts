@@ -1,3 +1,4 @@
+import type { RepeatPreview } from './imports';
 import { describe, expect, it } from 'vitest';
 import { driverProfile } from './people';
 import { and, eq } from 'drizzle-orm';
@@ -24,7 +25,9 @@ describe('Hovership import (server)', () => {
       expect(week.importState?.status).toBe('partial');
       expect(week.period).toEqual({ start: '2026-06-08', end: '2026-06-21' });
       expect(week.lostMoney.length).toBeGreaterThan(0);
-      await expect(importHovership(tx, owner, { fileName: 'again.csv', text: HOVERSHIP_CSV })).rejects.toMatchObject({ code: 'already_imported' });
+      // The same file again: a preview that says so; replacing with it is refused.
+      expect(await importHovership(tx, owner, { fileName: 'again.csv', text: HOVERSHIP_CSV })).toMatchObject({ status: 'repeated', identical: true, counts: { changed: 0, added: 0, gone: 0 } });
+      await expect(importHovership(tx, owner, { fileName: 'again.csv', text: HOVERSHIP_CSV, repeat: 'replace' })).rejects.toMatchObject({ code: 'already_imported' });
     }));
 
   it('hides revenue, margins and STEM from dispatchers', () =>
@@ -39,12 +42,40 @@ describe('Hovership import (server)', () => {
       expect(week.lostMoney).toEqual([]);
     }));
 
-  it('refuses a second file for days already imported', () =>
+  it('a second file for days already loaded shows what changes; then replaces those days or loads only the new ones', () =>
     withRollback(async (tx) => {
       await clearHovership(tx);
       await importHovership(tx, owner, { fileName: 'f.csv', text: HOVERSHIP_CSV });
-      const other = `${header}\n2026-06-15,DUB061,Robert Arteaga,1,0,0,0,0,0,,0,,\n`;
-      expect(await importHovership(tx, owner, { fileName: 'g.csv', text: other })).toMatchObject({ status: 'failed', reason: 'dates_already_imported', dates: ['2026-06-15'] });
+      const before = await loadHovershipWeek(tx, owner, '2026-06-15');
+      const other = `${header}\n2026-06-15,DUB061,Robert Arteaga,1,0,0,0,0,0,,0,,\n2026-08-03,DUB061,Robert Arteaga,7,0,0,0,0,0,,0,,\n`;
+      const preview = await importHovership(tx, owner, { fileName: 'g.csv', text: other });
+      expect(preview).toMatchObject({ status: 'repeated', identical: false, dates: ['2026-06-15'], newDates: ['2026-08-03'], lockedDates: [], canReplace: true });
+      const p = preview as RepeatPreview;
+      expect(p.changes.find((c) => c.code === 'DUB061')).toMatchObject({ after: 1 });
+      expect(p.counts.gone).toBeGreaterThan(0); // the other drivers of June 15 aren't in this file
+      expect(p.previous[0]).toMatchObject({ fileName: 'f.csv' });
+      // Nothing was saved by the preview.
+      expect((await loadHovershipWeek(tx, owner, '2026-06-15')).totals.rows).toBe(before.totals.rows);
+      // Replace: owner only; June 15 becomes what the file says.
+      await expect(importHovership(tx, actorAs('finance'), { fileName: 'g.csv', text: other, repeat: 'replace' })).rejects.toBeInstanceOf(ForbiddenError);
+      const out = await importHovership(tx, owner, { fileName: 'g.csv', text: other, repeat: 'replace' });
+      expect(out).toMatchObject({ status: 'done', rows: 2, replaced: { dates: ['2026-06-15'], kept: [] } });
+      const day = (await loadHovershipWeek(tx, owner, '2026-06-15')).drivers.flatMap((d) => d.days).filter((d) => d.date === '2026-06-15');
+      expect(day.map((d) => [d.t13, d.t4, d.stat, d.bonusCents])).toEqual([[1, 0, 0, 0]]);
+    }));
+
+  it('"only the new days" leaves the days already loaded as they were', () =>
+    withRollback(async (tx) => {
+      await clearHovership(tx);
+      await importHovership(tx, owner, { fileName: 'f.csv', text: HOVERSHIP_CSV });
+      const before = await loadHovershipWeek(tx, owner, '2026-06-15');
+      const other = `${header}\n2026-06-15,DUB061,Robert Arteaga,1,0,0,0,0,0,,0,,\n2026-08-03,DUB061,Robert Arteaga,7,0,0,0,0,0,,0,,\n`;
+      expect(await importHovership(tx, owner, { fileName: 'g.csv', text: other, repeat: 'new_only' })).toMatchObject({ status: 'done', rows: 1 });
+      expect((await loadHovershipWeek(tx, owner, '2026-06-15')).totals).toEqual(before.totals);
+      expect((await loadHovershipWeek(tx, owner, '2026-08-03')).totals.rows).toBe(1);
+      // Nothing new in a file of loaded days only.
+      const old = `${header}\n2026-06-15,DUB061,Robert Arteaga,1,0,0,0,0,0,,0,,\n`;
+      expect(await importHovership(tx, owner, { fileName: 'h.csv', text: old, repeat: 'new_only' })).toMatchObject({ status: 'failed', reason: 'nothing_new' });
     }));
 
   it('saves nothing when the layout changed, then continues with the confirmed column', () =>

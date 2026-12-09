@@ -84,6 +84,21 @@ describe('T-Force weekly check (server)', () => {
       expect(p!.aliases).toContain(raw.toLowerCase());
     }));
 
+  it('a corrected file replaces the days already loaded: the preview names the change, the check runs again', () =>
+    withRollback(async (tx) => {
+      const { week } = await imported(tx);
+      const total = week.summary.pieces;
+      const fixed = TFORCE_CSV.replace('2026-06-15,9000A,45', '2026-06-15,9000A,50');
+      const preview = await importTforce(tx, owner, { fileName: 'fixed.csv', text: fixed });
+      expect(preview).toMatchObject({ status: 'repeated', identical: false, counts: { changed: 1, added: 0, gone: 0 } });
+      expect((preview as { changes: unknown[] }).changes).toEqual([{ date: '2026-06-15', code: '9000A', name: null, before: 45, after: 50 }]);
+      const out = await importTforce(tx, owner, { fileName: 'fixed.csv', text: fixed, repeat: 'replace' });
+      expect(out).toMatchObject({ status: expect.stringMatching(/done|partial/) });
+      const after = await loadTforceWeek(tx, owner, WEEK);
+      expect(after.summary.pieces).toBe(total + 5);
+      expect(after.summary.open).toBe(week.summary.open);
+    }));
+
   it('roles: viewers cannot resolve, dispatchers cannot import, wrong resolution is refused', () =>
     withRollback(async (tx) => {
       const { week } = await imported(tx);
@@ -91,7 +106,7 @@ describe('T-Force weekly check (server)', () => {
       await expect(resolveTforceException(tx, actorAs('viewer'), low.id, { action: 'pay_as_reported' })).rejects.toBeInstanceOf(ForbiddenError);
       await expect(resolveTforceException(tx, owner, low.id, { action: 'not_ours' })).rejects.toMatchObject({ code: 'resolution_not_allowed' });
       await expect(importTforce(tx, actorAs('dispatcher'), { fileName: 'x.csv', text: TFORCE_CSV })).rejects.toBeInstanceOf(ForbiddenError);
-      expect(await importTforce(tx, owner, { fileName: 'again.csv', text: TFORCE_CSV + '\n' })).toMatchObject({ status: 'failed', reason: 'dates_already_imported' });
+      expect(await importTforce(tx, owner, { fileName: 'again.csv', text: TFORCE_CSV + '\n' })).toMatchObject({ status: 'repeated', identical: false, counts: { changed: 0, added: 0, gone: 0 } });
     }));
 
   it('a list entry without a report row is a no_pieces exception', () =>

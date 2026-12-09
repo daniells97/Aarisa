@@ -77,9 +77,10 @@ describe('correcting a loaded report by hand', () => {
       expect(row.marks[week.days.indexOf('2026-06-17')]).toBe('removed');
       expect(week.edits[0]).toMatchObject({ kind: 'removed', reportPieces: pieces, by: 'Daniel Owner', note: 'Duplicated in the report' });
       expect((await loadRecord(tx, owner, { ...ref, date: '2026-06-17' })).removed).toMatchObject({ by: 'Daniel Owner' });
-      // The date still counts as imported: the same dates can't come in twice.
+      // The date still counts as loaded: the same dates show the preview, which names the hand change.
       const again = await importTforce(tx, owner, { fileName: 'again.csv', text: TFORCE_CSV + '\n' });
-      expect(again).toMatchObject({ status: 'failed', reason: 'dates_already_imported' });
+      expect(again).toMatchObject({ status: 'repeated' });
+      expect((again as { handEdits: { kind: string }[] }).handEdits).toEqual([expect.objectContaining({ kind: 'removed', date: '2026-06-17' })]);
 
       await restoreRecord(tx, owner, { executionId: rec.executionId! });
       const back = await loadTforceWeek(tx, owner, WEEK);

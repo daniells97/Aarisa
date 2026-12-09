@@ -52,6 +52,6 @@ describe('import status after review', () => {
     const out = await importHovership(tx, owner, { fileName: 'e.csv', text: header + row('2027-02-01', '30', 'Pleasanton') });
     const [review] = (await loadHovershipWeek(tx, owner, '2027-02-01')).stemToReview;
     await classifyOtherRevenue(tx, owner, review!.id, { newZone: 'Pleasanton' });
-    expect((await loadHovershipWeek(tx, owner, '2027-02-01')).importState).toMatchObject({ id: out.status !== 'failed' ? out.importId : '', status: 'done' });
+    expect((await loadHovershipWeek(tx, owner, '2027-02-01')).importState).toMatchObject({ id: 'importId' in out ? out.importId : '', status: 'done' });
   }));
 });

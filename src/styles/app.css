@@ -735,3 +735,17 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 /* A short note at the top of the Exceptions panel (older open differences, people without a code, missing rates). */
 .ex-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 12px 20px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 14.5px; }
 .ex-note svg { flex: none; margin-top: 2px; }
+
+/* "Already uploaded" window: the differences scroll inside it (Dec 9 2026). */
+.rep-table { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+.rep-table thead th { position: sticky; top: 0; background: var(--surface); }
+/* Client tabs on a phone (Dec 9 2026): every client fits in one row, equal widths; the state wraps under the
+   name instead of being cut. With more than three clients the row scrolls sideways. */
+@media (max-width: 899px) {
+  .tabs.tabs-review { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); overflow-x: auto; }
+  .tabs.tabs-review:has(a:nth-child(4)) { grid-auto-columns: minmax(96px, 1fr); }
+  .tabs.tabs-review a { min-width: 0; padding: 6px 8px; flex: none; }
+  .tabs.tabs-review a > span { font-size: 16px; }
+  .tabs.tabs-review .rv-state { font-size: 12px; white-space: normal; line-height: 1.2; overflow-wrap: anywhere; }
+}
+@media (max-width: 899px) { .rep-table th, .rep-table td { padding-left: 8px; padding-right: 8px; } }

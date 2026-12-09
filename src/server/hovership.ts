@@ -22,7 +22,7 @@ import { valuationContext, type ValuationContext } from './valuation';
 // Stat when the client has those, and values them with the rate valid on each day.
 
 /** Imports a report that names the driver (Hovership) through the generic reader. */
-export async function importHovership(tx: Tx, actor: Actor, input: { fileName: string; text: string; columnOverride?: Record<string, string>; channel?: 'upload' | 'email'; operation?: string }) {
+export async function importHovership(tx: Tx, actor: Actor, input: { fileName: string; text: string; columnOverride?: Record<string, string>; channel?: 'upload' | 'email'; operation?: string; repeat?: 'replace' | 'new_only' }) {
   return importReport(tx, actor, { ...input, operation: input.operation ?? (await operationFor(tx, undefined, 'report_code')).code });
 }
 

@@ -20,7 +20,7 @@ import { editsBetween } from './report-corrections';
 // them to the daily list and keeps one exception per (type, date, route) until someone resolves it.
 
 /** Imports a T-Force-style report (route and pieces, driver from the daily list) through the generic reader. */
-export async function importTforce(tx: Tx, actor: Actor, input: { fileName: string; text: string; columnOverride?: Record<string, string>; channel?: 'upload' | 'email'; operation?: string }) {
+export async function importTforce(tx: Tx, actor: Actor, input: { fileName: string; text: string; columnOverride?: Record<string, string>; channel?: 'upload' | 'email'; operation?: string; repeat?: 'replace' | 'new_only' }) {
   return importReport(tx, actor, { ...input, operation: input.operation ?? (await operationFor(tx, undefined, 'daily_list')).code });
 }
 

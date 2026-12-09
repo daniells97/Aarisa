@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { exceptions, operations, otherRevenues, reportImportRows, reportImports, reportLayoutColumns, reportLayouts, revenueTypes, routeExecutions, routes, workRecords } from '~/db/schema';
+import { drivers, executionView, exceptions, payAdjustments, operations, otherRevenues, payees, reportImportRows, reportImports, reportLayoutColumns, reportLayouts, revenueTypes, routeExecutions, routes, users, workRecords } from '~/db/schema';
+import { can } from '~/domain/permissions';
+import { editsBetween } from './report-corrections';
 import { todayLA, weekStart } from '~/domain/dates';
 import { periodFor } from '~/domain/periods';
 import { parseWithLayout, type LayoutColumn, type ReportRow, type Suggestion } from '~/integrations/layout';
@@ -28,10 +30,35 @@ export type ImportOutcome =
   | { status: 'layout_changed'; importId: string; missing: string[]; suggestions: Suggestion[]; header: string[] }
   | {
     status: 'done' | 'partial'; importId: string; rows: number; pieces: number; weeks: string[]; newRoutes: string[];
+    /** Days already loaded that this file replaced, and those kept because they're approved or paid. */
+    replaced?: { dates: string[]; kept: string[] } | null;
     badLines: { line: number; message: string }[]; unknownCodes: { code: string; name: string; days: number; packages: number }[];
     totalsMismatch: number[]; stemToReview: number; openExceptions: number;
   }
-  | { status: 'failed'; reason: 'dates_already_imported' | 'no_rows'; dates?: string[] };
+  | { status: 'failed'; reason: 'dates_already_imported' | 'no_rows' | 'nothing_new'; dates?: string[] }
+  | RepeatPreview;
+
+/**
+ * A file with days already loaded (client request, Dec 9 2026): nothing is saved; the person sees what's different
+ * and chooses to replace those days with the file, load only the days that are new, or cancel.
+ */
+export interface RepeatPreview {
+  status: 'repeated';
+  /** The very same file was loaded before. */
+  identical: boolean;
+  /** Days of the file already loaded, and those that aren't. */
+  dates: string[]; newDates: string[];
+  /** Days already loaded that are approved or paid: kept as they are whatever is chosen. */
+  lockedDates: string[];
+  /** Who loaded those days before, and when. */
+  previous: { fileName: string | null; at: string; by: string | null }[];
+  /** Lines whose pieces differ: a code or route on a day, before (null: wasn't there) and in this file (null: not in it). */
+  changes: { date: string; code: string; name: string | null; before: number | null; after: number | null }[];
+  counts: { changed: number; added: number; gone: number; same: number };
+  /** Changes made by hand on those days, lost if the days are replaced. */
+  handEdits: { date: string; route: string | null; payee: string | null; kind: 'corrected' | 'removed'; by: string | null }[];
+  canReplace: boolean;
+}
 
 export interface ImportProblems {
   badLines?: { line: number; message: string }[];
@@ -57,6 +84,9 @@ export async function activeLayout(tx: Tx, operationId: string): Promise<LayoutC
   }));
 }
 
+/** Reason on a bonus that came in a file (Aarisa's workbook), not typed by someone. */
+const FILE_BONUS_REASON = 'From the imported file';
+
 const pieceCount = (row: ReportRow) => Object.values(row.quantities).reduce((s, n) => s + n, 0);
 
 /** Pieces of a row as (service, tier, quantity), dropping zeros except when the row has nothing else. */
@@ -79,7 +109,7 @@ async function writeRow(tx: Tx, actor: Actor, ctx: WriteContext, executionId: st
   const inserted = values.length ? await tx.insert(workRecords).values(values).returning() : [];
   for (const w of inserted) trail.push({ table: 'work_records', recordId: w.id, action: 'insert', after: w, userId: actor.userId, source: actor.source });
   // A bonus column only exists in Aarisa's own workbook; it starts as a manual bonus.
-  if (row.bonusCents && payeeId) await setManualBonus(tx, actor, { executionId, payeeId, amountCents: row.bonusCents, reason: 'From the imported file' });
+  if (row.bonusCents && payeeId) await setManualBonus(tx, actor, { executionId, payeeId, amountCents: row.bonusCents, reason: FILE_BONUS_REASON });
   // STEM and similar: the client's revenue, never driver pay (rule 7).
   for (const c of ctx.columns.filter((x) => x.meaning === 'other_revenue')) {
     const cents = row.otherRevenue[c.id];
@@ -104,17 +134,22 @@ async function writeDriverRows(tx: Tx, actor: Actor, ctx: WriteContext, driverId
 
 export async function importReport(tx: Tx, actor: Actor, input: {
   operation: string; fileName: string; text: string; columnOverride?: Record<string, string>; channel?: 'upload' | 'email';
+  /** What to do with days already loaded, once the person has seen the preview. */
+  repeat?: 'replace' | 'new_only';
 }): Promise<ImportOutcome> {
   assertCan(actor, 'reports.import');
   const op = await getOperation(tx, input.operation);
   const columns = await activeLayout(tx, op.id);
   const sha = createHash('sha256').update(input.text).digest('hex');
-  const [previous] = await tx.select().from(reportImports).where(and(eq(reportImports.operationId, op.id), eq(reportImports.fileSha256, sha)));
-  if (previous && (previous.status === 'done' || previous.status === 'partial')) throw new RuleError('already_imported');
+  const [found] = await tx.select().from(reportImports).where(and(eq(reportImports.operationId, op.id), eq(reportImports.fileSha256, sha)));
+  const identical = !!found && (found.status === 'done' || found.status === 'partial');
+  // The same file again: replacing would change nothing, so only the preview is shown.
+  if (identical && input.repeat) throw new RuleError('already_imported');
+  const previous = identical ? undefined : found;
 
   const byDriver = op.driverSource === 'report_code';
   const parsed = parseWithLayout(input.text, columns, byDriver ? 'driver_code' : 'route_code', input.columnOverride);
-  const fileUrl = await saveImportFile(op.code, sha, input.text);
+  const fileUrl = identical ? found!.fileUrl : await saveImportFile(op.code, sha, input.text);
   const base = { operationId: op.id, channel: input.channel ?? 'upload', fileName: input.fileName, fileSha256: sha, fileUrl, receivedAt: new Date(), createdBy: actor.userId };
   const save = async (values: Partial<typeof reportImports.$inferInsert> & { periodStart: string; periodEnd: string; status: typeof reportImports.$inferInsert.status }) => {
     if (previous) {
@@ -134,21 +169,48 @@ export async function importReport(tx: Tx, actor: Actor, input: {
   }
   if (!parsed.rows.length) return { status: 'failed', reason: 'no_rows' };
 
-  const dates = [...new Set(parsed.rows.map((r) => r.date))].sort();
-  // Rows removed by hand still count: the date was imported (the owner restores a row instead of re-importing).
-  const already = await tx.selectDistinct({ date: routeExecutions.date }).from(workRecords).innerJoin(routeExecutions, eq(routeExecutions.id, workRecords.executionId))
-    .where(and(eq(routeExecutions.operationId, op.id), eq(workRecords.source, 'client_report'), inArray(routeExecutions.date, dates)));
-  if (already.length) return { status: 'failed', reason: 'dates_already_imported', dates: already.map((d) => d.date).sort() };
+  const allDates = [...new Set(parsed.rows.map((r) => r.date))].sort();
+  // Rows removed by hand still count: the date was imported.
+  const loaded = (await tx.selectDistinct({ date: routeExecutions.date }).from(workRecords).innerJoin(routeExecutions, eq(routeExecutions.id, workRecords.executionId))
+    .where(and(eq(routeExecutions.operationId, op.id), eq(workRecords.source, 'client_report'), inArray(routeExecutions.date, allDates)))).map((d) => d.date);
+  // Days only waiting on an unknown driver code count as loaded too.
+  for (const d of await unknownCodeDates(tx, op.id, allDates)) if (!loaded.includes(d)) loaded.push(d);
+  loaded.sort();
+  let rowsIn = parsed.rows;
+  let replaced: { dates: string[]; kept: string[] } | null = null;
+  if (loaded.length) {
+    const lockedDates = await lockedOf(tx, op, loaded);
+    if (!input.repeat) return repeatPreview(tx, actor, op, columns, parsed.rows, loaded, lockedDates, identical);
+    const skip = new Set(input.repeat === 'new_only' ? loaded : lockedDates);
+    rowsIn = parsed.rows.filter((r) => !skip.has(r.date));
+    if (input.repeat === 'replace') {
+      assertCan(actor, 'reports.correct');
+      const dropDates = loaded.filter((d) => !skip.has(d));
+      await clearReportDays(tx, actor, op, dropDates);
+      replaced = { dates: dropDates, kept: lockedDates };
+    }
+    if (!rowsIn.length) {
+      if (!replaced?.dates.length) return { status: 'failed', reason: 'nothing_new' };
+    }
+  }
+  const dates = [...new Set(rowsIn.map((r) => r.date))].sort();
   for (const d of dates) await assertNotLocked(tx, op, d);
+  if (!rowsIn.length) {
+    // Every day of the file was cleared and the file has no rows left to write: nothing more to do.
+    const weeks = [...new Set(replaced!.dates.map(weekStart))];
+    if (op.driverSource !== 'report_code') for (const w of weeks) await runWeeklyCheck(tx, actor, op.code, w);
+    await refreshWeeklyLines(tx, actor, op.code, weeks);
+    return { status: 'failed', reason: 'nothing_new' };
+  }
 
   // Driver codes the portal doesn't know wait as exceptions; their rows join payroll once someone says who it is.
   const idByCode = byDriver ? await driverIdsByCode(tx, op.id) : new Map<string, string>();
   const unknown = new Map<string, ReportRow[]>();
-  if (byDriver) for (const r of parsed.rows) if (!idByCode.has(r.driverCode!)) unknown.set(r.driverCode!, [...(unknown.get(r.driverCode!) ?? []), r]);
+  if (byDriver) for (const r of rowsIn) if (!idByCode.has(r.driverCode!)) unknown.set(r.driverCode!, [...(unknown.get(r.driverCode!) ?? []), r]);
 
   // The file's own pay totals (Aarisa's workbook) against the portal's rates: catches a rate we don't know about.
   const vctx = await valuationContext(tx, op.id);
-  const totalsMismatch = byDriver ? parsed.rows.filter((r) => {
+  const totalsMismatch = byDriver ? rowsIn.filter((r) => {
     if (r.expectedPayCents == null || !idByCode.has(r.driverCode!)) return false;
     const v = value(vctx, piecesOf(r, columns), null, r.date);
     return !v.missing && v.payCents + r.bonusCents !== r.expectedPayCents;
@@ -156,7 +218,7 @@ export async function importReport(tx: Tx, actor: Actor, input: {
 
   const status = unknown.size || parsed.problems.length ? 'partial' as const : 'done' as const;
   const imp = await save({
-    status, periodStart: dates[0]!, periodEnd: dates.at(-1)!, rowCount: parsed.rows.length, columnMap: parsed.columnMap,
+    status, periodStart: dates[0]!, periodEnd: dates.at(-1)!, rowCount: rowsIn.length, columnMap: parsed.columnMap,
     problems: { badLines: parsed.problems, unknownCodes: [...unknown.keys()], totalsMismatch } satisfies ImportProblems,
   });
 
@@ -176,7 +238,7 @@ export async function importReport(tx: Tx, actor: Actor, input: {
   const newRoutes: string[] = [];
   if (byDriver) {
     const rowsByDriver = new Map<string, ReportRow[]>();
-    for (const r of parsed.rows) {
+    for (const r of rowsIn) {
       const id = idByCode.get(r.driverCode!);
       if (id) rowsByDriver.set(id, [...(rowsByDriver.get(id) ?? []), r]);
     }
@@ -192,7 +254,7 @@ export async function importReport(tx: Tx, actor: Actor, input: {
   } else {
     // A route code never seen before becomes a new route without a usual driver (the owner sets it up later).
     const routeId = new Map((await tx.select().from(routes).where(eq(routes.operationId, op.id))).map((r) => [r.code, r.id]));
-    for (const code of new Set(parsed.rows.map((r) => r.routeCode!))) {
+    for (const code of new Set(rowsIn.map((r) => r.routeCode!))) {
       if (routeId.has(code)) continue;
       const r = await createRoute(tx, actor, { operationId: op.id, code, contractorId: null, usualDriverId: null });
       routeId.set(code, r.id);
@@ -201,7 +263,7 @@ export async function importReport(tx: Tx, actor: Actor, input: {
     const trail: AuditEntry[] = [];
     const zoneOf = await zoneLookup(tx);
     // Each row lands on the execution of its route and day; a day the list never mentioned gets one without a driver.
-    for (const r of parsed.rows) {
+    for (const r of rowsIn) {
       const { row: ex, created } = await reportRouteDay(tx, { operationId: op.id, date: r.date, routeId: routeId.get(r.routeCode!)!, importId: imp.id });
       if (created) trail.push({ table: 'route_executions', recordId: ex.id, action: 'insert', after: ex, userId: actor.userId, source: actor.source });
       await writeRow(tx, actor, ctx, ex.id, ex.payeeId, r, zoneOf, trail);
@@ -219,13 +281,13 @@ export async function importReport(tx: Tx, actor: Actor, input: {
     await audit(tx, { table: 'report_imports', recordId: imp.id, action: 'update', before: imp, after, userId: actor.userId, source: actor.source });
   }
 
-  const weeks = [...new Set(dates.map(weekStart))];
+  const weeks = [...new Set([...dates, ...(replaced?.dates ?? [])].map(weekStart))];
   let open = 0;
   if (!byDriver) for (const w of weeks) open += (await runWeeklyCheck(tx, actor, op.code, w)).open;
   await refreshWeeklyLines(tx, actor, op.code, weeks);
   return {
-    status: finalStatus, importId: imp.id, rows: parsed.rows.length, pieces: parsed.rows.reduce((s, r) => s + pieceCount(r), 0), weeks, newRoutes,
-    badLines: parsed.problems, totalsMismatch, stemToReview, openExceptions: open,
+    status: finalStatus, importId: imp.id, rows: rowsIn.length, pieces: rowsIn.reduce((s, r) => s + pieceCount(r), 0), weeks, newRoutes,
+    badLines: parsed.problems, totalsMismatch, stemToReview, openExceptions: open, replaced,
     unknownCodes: [...unknown].map(([code, rows]) => ({ code, name: rows.find((r) => r.driverName)?.driverName ?? '', days: rows.length, packages: rows.reduce((s, r) => s + counts(vctx, piecesOf(r, columns)).packages, 0) })),
   };
 }
@@ -291,4 +353,133 @@ async function getOperationById(tx: Tx, operationId: string) {
   const [row] = await tx.select({ code: operations.code }).from(operations).where(eq(operations.id, operationId));
   if (!row) throw new RuleError('operation_missing');
   return getOperation(tx, row.code);
+}
+
+// ---------- a file with days already loaded (client request, Dec 9 2026) ----------
+
+/** Days with rows waiting on an open unknown-driver-code exception. */
+async function unknownCodeDates(tx: Tx, operationId: string, dates: string[]) {
+  const open = await tx.select().from(exceptions).where(and(eq(exceptions.operationId, operationId), eq(exceptions.type, 'unknown_driver_code'), eq(exceptions.status, 'open')));
+  const want = new Set(dates);
+  return [...new Set(open.flatMap((e) => ((e.details as UnknownDetails).rows ?? []).map((r) => (r as { date: string }).date)).filter((d) => want.has(d)))];
+}
+
+async function lockedOf(tx: Tx, op: Operation, dates: string[]) {
+  const out: string[] = [];
+  for (const d of dates) {
+    try { await assertNotLocked(tx, op, d); } catch (e) { if (e instanceof RuleError) out.push(d); else throw e; }
+  }
+  return out;
+}
+
+/** Pieces per line (route code or driver code) and day, as loaded before: what the client's report said. */
+async function loadedLines(tx: Tx, op: Operation, dates: string[]) {
+  const out = new Map<string, { date: string; code: string; name: string | null; n: number }>();
+  const add = (date: string, code: string, name: string | null, n: number) => {
+    const k = `${date}|${code}`;
+    const x = out.get(k) ?? { date, code, name, n: 0 };
+    x.n += n;
+    out.set(k, x);
+  };
+  if (op.driverSource === 'report_code') {
+    const codeOf = new Map<string, string>();
+    for (const [code, id] of await driverIdsByCode(tx, op.id)) if (!codeOf.has(id)) codeOf.set(id, code);
+    const rows = await tx.select({ date: executionView.date, driver: executionView.payeeDriverId, n: sql<number>`coalesce(${workRecords.reportQuantity}, ${workRecords.pieces})` })
+      .from(workRecords).innerJoin(executionView, eq(executionView.id, workRecords.executionId))
+      .where(and(eq(executionView.operationId, op.id), eq(workRecords.source, 'client_report'), inArray(executionView.date, dates)));
+    const names = new Map((await tx.select({ id: drivers.id, name: payees.displayName }).from(drivers).innerJoin(payees, eq(payees.id, drivers.payeeId))).map((d) => [d.id, d.name]));
+    for (const r of rows) add(r.date, (r.driver && codeOf.get(r.driver)) ?? '?', r.driver ? names.get(r.driver) ?? null : null, Number(r.n));
+    const columns = await activeLayout(tx, op.id);
+    const want = new Set(dates);
+    const open = await tx.select().from(exceptions).where(and(eq(exceptions.operationId, op.id), eq(exceptions.type, 'unknown_driver_code'), eq(exceptions.status, 'open')));
+    for (const e of open) {
+      const d = e.details as UnknownDetails;
+      for (const r of legacyRows(d.rows, columns)) if (want.has(r.date)) add(r.date, d.code, d.name || null, pieceCount(r));
+    }
+  } else {
+    const rows = await tx.select({ date: routeExecutions.date, code: routes.code, n: sql<number>`coalesce(${workRecords.reportQuantity}, ${workRecords.pieces})` })
+      .from(workRecords).innerJoin(routeExecutions, eq(routeExecutions.id, workRecords.executionId)).innerJoin(routes, eq(routes.id, routeExecutions.routeId))
+      .where(and(eq(routeExecutions.operationId, op.id), eq(workRecords.source, 'client_report'), inArray(routeExecutions.date, dates)));
+    for (const r of rows) add(r.date, r.code, null, Number(r.n));
+  }
+  return out;
+}
+
+async function repeatPreview(tx: Tx, actor: Actor, op: Operation, columns: LayoutColumn[], rows: ReportRow[], dates: string[], lockedDates: string[], identical: boolean): Promise<RepeatPreview> {
+  const before = await loadedLines(tx, op, dates);
+  const after = new Map<string, { date: string; code: string; name: string | null; n: number }>();
+  const want = new Set(dates);
+  for (const r of rows) {
+    if (!want.has(r.date)) continue;
+    const code = (op.driverSource === 'report_code' ? r.driverCode : r.routeCode) ?? '?';
+    const k = `${r.date}|${code}`;
+    const x = after.get(k) ?? { date: r.date, code, name: r.driverName ?? null, n: 0 };
+    x.n += piecesOf(r, columns).reduce((s, p) => s + p.quantity, 0);
+    after.set(k, x);
+  }
+  const changes: RepeatPreview['changes'] = [];
+  const counts = { changed: 0, added: 0, gone: 0, same: 0 };
+  for (const k of new Set([...before.keys(), ...after.keys()])) {
+    const b = before.get(k);
+    const a = after.get(k);
+    if (b && a && b.n === a.n) { counts.same++; continue; }
+    if (b && a) counts.changed++; else if (a) counts.added++; else counts.gone++;
+    const x = (a ?? b)!;
+    changes.push({ date: x.date, code: x.code, name: b?.name ?? a?.name ?? null, before: b ? b.n : null, after: a ? a.n : null });
+  }
+  changes.sort((x, y) => x.date.localeCompare(y.date) || x.code.localeCompare(y.code));
+  const fileDates = [...new Set(rows.map((r) => r.date))];
+  // Who loaded those days before.
+  const imps = await tx.selectDistinct({ id: reportImports.id, fileName: reportImports.fileName, at: reportImports.receivedAt, by: users.name })
+    .from(workRecords).innerJoin(routeExecutions, eq(routeExecutions.id, workRecords.executionId))
+    .innerJoin(reportImports, eq(reportImports.id, workRecords.importId)).leftJoin(users, eq(users.id, reportImports.createdBy))
+    .where(and(eq(routeExecutions.operationId, op.id), eq(workRecords.source, 'client_report'), inArray(routeExecutions.date, dates)));
+  const edits = (await editsBetween(tx, op.id, dates[0]!, dates.at(-1)!)).filter((e) => want.has(e.date) && !lockedDates.includes(e.date));
+  return {
+    status: 'repeated', identical, dates, newDates: fileDates.filter((d) => !want.has(d)).sort(), lockedDates,
+    previous: imps.sort((a, b) => (b.at ? +b.at : 0) - (a.at ? +a.at : 0)).map((i) => ({ fileName: i.fileName, at: i.at?.toISOString() ?? '', by: i.by })),
+    changes: changes.slice(0, 300), counts,
+    handEdits: edits.map((e) => ({ date: e.date, route: e.route, payee: e.payee, kind: e.kind, by: e.by })),
+    canReplace: can(actor.role, 'reports.correct'),
+  };
+}
+
+/**
+ * Takes out what the client's report brought on these days, so a newer file takes its place: the report's pieces
+ * (hand corrections included), the STEM it brought, and unknown-code rows still waiting. Assignments, bonuses and
+ * the days themselves stay. Every delete is audited.
+ */
+async function clearReportDays(tx: Tx, actor: Actor, op: Operation, dates: string[]) {
+  if (!dates.length) return;
+  const trail: AuditEntry[] = [];
+  const recs = await tx.select({ w: workRecords }).from(workRecords).innerJoin(routeExecutions, eq(routeExecutions.id, workRecords.executionId))
+    .where(and(eq(routeExecutions.operationId, op.id), eq(workRecords.source, 'client_report'), inArray(routeExecutions.date, dates)));
+  const ids = recs.map((r) => r.w.id);
+  for (let i = 0; i < ids.length; i += 1000) {
+    const chunk = ids.slice(i, i + 1000);
+    await tx.update(exceptions).set({ workRecordId: null }).where(inArray(exceptions.workRecordId, chunk));
+    await tx.delete(workRecords).where(inArray(workRecords.id, chunk));
+  }
+  for (const r of recs) trail.push({ table: 'work_records', recordId: r.w.id, action: 'delete', before: r.w, userId: actor.userId, source: actor.source });
+  // A bonus that came in the earlier file goes with it (the new file brings its own); bonuses typed by hand stay.
+  const dayExecutions = (await tx.select({ id: routeExecutions.id }).from(routeExecutions).where(and(eq(routeExecutions.operationId, op.id), inArray(routeExecutions.date, dates)))).map((e) => e.id);
+  for (let i = 0; i < dayExecutions.length; i += 1000) {
+    const gone = await tx.delete(payAdjustments).where(and(inArray(payAdjustments.executionId, dayExecutions.slice(i, i + 1000)), eq(payAdjustments.source, 'manual'), eq(payAdjustments.reason, FILE_BONUS_REASON))).returning();
+    for (const a of gone) trail.push({ table: 'pay_adjustments', recordId: a.id, action: 'delete', before: a, userId: actor.userId, source: actor.source });
+  }
+  const revs = await tx.delete(otherRevenues).where(and(eq(otherRevenues.operationId, op.id), inArray(otherRevenues.date, dates), isNotNull(otherRevenues.importId))).returning();
+  for (const r of revs) trail.push({ table: 'other_revenues', recordId: r.id, action: 'delete', before: r, userId: actor.userId, source: actor.source });
+  const want = new Set(dates);
+  const open = await tx.select().from(exceptions).where(and(eq(exceptions.operationId, op.id), eq(exceptions.type, 'unknown_driver_code'), eq(exceptions.status, 'open')));
+  for (const e of open) {
+    const d = e.details as UnknownDetails;
+    const left = (d.rows ?? []).filter((r) => !want.has((r as { date: string }).date));
+    if (left.length === d.rows.length) continue;
+    const set = left.length
+      ? { details: { ...d, rows: left } }
+      : { details: { ...d, rows: [], replaced: true }, status: 'resolved' as const, resolvedBy: actor.userId, resolvedAt: new Date() };
+    const [after] = await tx.update(exceptions).set(set).where(eq(exceptions.id, e.id)).returning();
+    trail.push({ table: 'exceptions', recordId: e.id, action: 'update', before: e, after, userId: actor.userId, source: actor.source });
+  }
+  await audit(tx, trail);
 }

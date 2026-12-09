@@ -11,6 +11,8 @@ import { ReviewTabs } from '~/ui/ReviewTabs';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { EditMark, RecordEdits, ReportRecord } from '~/ui/ReportRecord';
 import { ApproveDays } from '~/ui/ApproveDays';
+import { RepeatDialog } from '~/ui/RepeatDialog';
+import type { RepeatPreview } from '~/server/imports';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 import { ExceptionList, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
 
@@ -50,11 +52,15 @@ function WeeklyCheck() {
   const [day, setDay] = useState<string | null>(null);
   const shownOpen = day ? open.filter((e) => e.date === day) : open;
 
-  const send = async (file: { fileName: string; text: string; xlsx?: boolean }, columnOverride?: Record<string, string>) => {
+  const [repeat, setRepeat] = useState<{ preview: RepeatPreview; file: { fileName: string; text: string; xlsx?: boolean }; columnOverride?: Record<string, string> } | null>(null);
+  const send = async (file: { fileName: string; text: string; xlsx?: boolean }, columnOverride?: Record<string, string>, again?: 'replace' | 'new_only') => {
     setError(null); setOutcome(null); setReading(file.fileName);
     try {
-      const res = await uploadTforceReport({ data: { ...file, columnOverride, operation: week.operation.code } });
+      const res = await uploadTforceReport({ data: { ...file, columnOverride, operation: week.operation.code, repeat: again } });
       if (!res.ok) return setError(t(`error.${res.code}` as MessageKey));
+      // Days already loaded: nothing saved yet; the window asks what to do.
+      if (res.value.status === 'repeated') return setRepeat({ preview: res.value, file, columnOverride });
+      if ((res.value.status === 'done' || res.value.status === 'partial') && res.value.replaced?.dates.length) toast(t('rep.replaced', { count: res.value.replaced.dates.length }));
       setOutcome(res.value);
       setPending(res.value.status === 'layout_changed' ? file : null);
       if (res.value.status === 'done' || res.value.status === 'partial') {
@@ -104,6 +110,8 @@ function WeeklyCheck() {
       )}
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('wk.upload')} />
       {error && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{error}</p>}
+      {repeat && <RepeatDialog preview={repeat.preview} client={week.operation.name} byRoute={true} onClose={() => setRepeat(null)}
+        onChoose={(again) => { const r = repeat; setRepeat(null); void send(r.file, r.columnOverride, again); }} />}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('wk.locked')}</p>}
       {reading ? <ReadingSteps fileName={reading} />
         : outcome?.status === 'layout_changed' ? (

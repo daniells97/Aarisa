@@ -17,6 +17,8 @@ import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { EditMark, RecordEdits, ReportRecord } from '~/ui/ReportRecord';
 import { Dialog } from '~/ui/Dialog';
 import { ApproveDays } from '~/ui/ApproveDays';
+import { RepeatDialog } from '~/ui/RepeatDialog';
+import type { RepeatPreview } from '~/server/imports';
 import { DriverDialog, type DriverFormInput } from '~/ui/DriverForm';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 
@@ -54,13 +56,17 @@ function HovershipWeek() {
   const range = `${f.date(week.week.start, { month: 'long', day: 'numeric' })} – ${f.date(week.week.end, { month: 'long', day: 'numeric' })}`;
   const which = week.week.start === week.period.start ? t('hs.first') : t('hs.second');
 
-  const send = async (file: { fileName: string; text: string; xlsx?: boolean }, columnOverride?: Record<string, string>) => {
+  const [repeat, setRepeat] = useState<{ preview: RepeatPreview; file: { fileName: string; text: string; xlsx?: boolean }; columnOverride?: Record<string, string> } | null>(null);
+  const send = async (file: { fileName: string; text: string; xlsx?: boolean }, columnOverride?: Record<string, string>, again?: 'replace' | 'new_only') => {
     setUploadError(null);
     setOutcome(null);
     setReading(file.fileName);
     try {
-      const res = await uploadHovershipReport({ data: { ...file, columnOverride, operation: week.operation.code } });
+      const res = await uploadHovershipReport({ data: { ...file, columnOverride, operation: week.operation.code, repeat: again } });
       if (!res.ok) return setUploadError(t(`error.${res.code}` as MessageKey));
+      // Days already loaded: nothing saved yet; the window asks what to do.
+      if (res.value.status === 'repeated') return setRepeat({ preview: res.value, file, columnOverride });
+      if ((res.value.status === 'done' || res.value.status === 'partial') && res.value.replaced?.dates.length) toast(t('rep.replaced', { count: res.value.replaced.dates.length }));
       setOutcome(res.value);
       setPending(res.value.status === 'layout_changed' ? file : null);
       if (res.value.status === 'done' || res.value.status === 'partial') toast(t('imp.imported', { rows: res.value.rows }));
@@ -105,6 +111,8 @@ function HovershipWeek() {
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('hs.upload')} />
       {uploadError && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{uploadError}</p>}
+      {repeat && <RepeatDialog preview={repeat.preview} client={week.operation.name} byRoute={false} onClose={() => setRepeat(null)}
+        onChoose={(again) => { const r = repeat; setRepeat(null); void send(r.file, r.columnOverride, again); }} />}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('hs.locked')}</p>}
 
       <ImportState week={week} range={range} reading={reading} outcome={outcome}
