@@ -3,6 +3,9 @@ import { HOVERSHIP_CSV, actorAs, clearHovership, withRollback, payDates } from '
 import { users } from '~/db/schema';
 import { importHovership } from './hovership';
 import { loadPayrollDetail } from './payroll-detail';
+import { approvePayDates, editPayment, setDayBonus } from './pay-dates';
+import { addLoan } from './driver-ledger';
+import { markRunPaid } from './payroll';
 
 describe('payroll by driver (server)', () => {
   it('splits each person by days not approved, approved and paid; totals add up; one client or all', () =>
@@ -31,6 +34,42 @@ describe('payroll by driver (server)', () => {
       const all = await loadPayrollDetail(tx, owner, { from: '2026-06-15', to: '2026-06-21' });
       const hs = after.people[0]!;
       expect(all.people.find((p) => p.key === hs.key)!.days.filter((d) => d.client === 'hovership').length).toBe(hs.routeDays);
+    }));
+
+  it('approves days and payment in one step with a loan repayment; edit reopens it; paid closes it', () =>
+    withRollback(async (tx) => {
+      await clearHovership(tx);
+      await importHovership(tx, actorAs('owner'), { fileName: 'f.csv', text: HOVERSHIP_CSV });
+      const [u] = await tx.insert(users).values({ zitadelSub: 'test:pd-owner2', name: 'Owner Q', email: 'pq@test', role: 'owner' }).returning();
+      const owner = actorAs('owner', u!.id);
+      const range = { from: '2026-06-15', to: '2026-06-21', operation: 'hovership' };
+      const d = await loadPayrollDetail(tx, owner, range);
+      const pay = d.payments.find((p) => p.operation === 'hovership')!;
+      expect(pay.unpaidCents).toBe(d.totals.grossCents);
+      const person = d.people.find((p) => p.driverId)!;
+      const loan = await addLoan(tx, owner, { driverId: person.driverId!, kind: 'advance', amountCents: 50_00, givenOn: '2026-06-16', note: null });
+      // A changed total is refused.
+      await expect(approvePayDates(tx, owner, { ...range, expectedCents: pay.unpaidCents + 1, deductions: [] })).rejects.toMatchObject({ code: 'total_changed' });
+      const res = await approvePayDates(tx, owner, { ...range, expectedCents: pay.unpaidCents, deductions: [{ loanId: loan.id, amountCents: 20_00 }] });
+      expect(res.payCents).toBe(pay.unpaidCents - 20_00);
+      const after = await loadPayrollDetail(tx, owner, range);
+      const hp = after.payments.find((p) => p.operation === 'hovership')!;
+      expect(hp.unpaidDays).toBe(0);
+      expect(hp.done[0]).toMatchObject({ status: 'approved', payCents: pay.unpaidCents - 20_00 });
+      // Days are locked: a bonus is refused until the payment is edited.
+      const day = after.people.find((p) => p.key === person.key)!.days[0]!;
+      await expect(setDayBonus(tx, owner, { operation: 'hovership', date: day.date, driverId: person.driverId!, bonusCents: 5_00 })).rejects.toMatchObject({ code: 'period_locked' });
+      await editPayment(tx, owner, hp.done[0]!.runId);
+      const reopened = await loadPayrollDetail(tx, owner, range);
+      expect(reopened.payments[0]!.open?.reopened).toBe(true);
+      expect(reopened.deductedOnOpen[loan.id]).toBe(20_00);
+      await setDayBonus(tx, owner, { operation: 'hovership', date: day.date, driverId: person.driverId!, bonusCents: day.bonusCents + 5_00 });
+      const again = await loadPayrollDetail(tx, owner, range);
+      const res2 = await approvePayDates(tx, owner, { ...range, expectedCents: again.payments[0]!.unpaidCents, deductions: [{ loanId: loan.id, amountCents: 20_00 }] });
+      expect(res2.runId).toBe(res.runId);
+      expect(res2.payCents).toBe(pay.unpaidCents + 5_00 - 20_00);
+      await markRunPaid(tx, owner, res2.runId);
+      await expect(editPayment(tx, owner, res2.runId)).rejects.toMatchObject({ code: 'not_approved' });
     }));
 
   it('every role that sees payroll can read it; it shows driver pay only', () =>

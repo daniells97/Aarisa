@@ -256,7 +256,8 @@ export async function loadRun(tx: Tx, actor: Actor, runId: string, now = new Dat
     approvedAt: run?.approvedAt?.toISOString() ?? null, approvedBy: approver, paidAt: run?.paidAt?.toISOString() ?? null,
     reopenableUntil: run?.reopenableUntil?.toISOString() ?? null,
     canApprove: owner && payment && (status === 'ready' || (status === 'reopened' && !!live?.ready)),
-    canReopen: can(actor.role, 'payroll.reopen') && payment && status === 'approved' && !!run?.reopenableUntil && run.reopenableUntil > now,
+    // Decided Dec 9 2026 (client): an approved payment can be reopened while it isn't marked paid (no 24-hour limit).
+    canReopen: can(actor.role, 'payroll.reopen') && payment && status === 'approved',
     canMarkPaid: owner && status === 'approved',
     canExport: can(actor.role, 'payroll.export'),
     blockers: frozen || !live ? [] : live.blockers,
@@ -407,14 +408,13 @@ export async function approveRun(tx: Tx, actor: Actor, runId: string, expectedPa
 }
 
 /**
- * Owner only, within 24 hours of approval; written to the audit log (rule 3). Its days are unpaid again, so
+ * Owner only, while it isn't marked paid (decided Dec 9 2026; it was 24 hours); written to the audit log (rule 3). Its days are unpaid again, so
  * the owner can take their approval back, fix them and approve the payment again (or delete it).
  */
 export async function reopenRun(tx: Tx, actor: Actor, runId: string, now = new Date()) {
   assertCan(actor, 'payroll.reopen');
   const { run, payment } = await resolve(tx, runId);
   if (!run || run.status !== 'approved' || !payment) throw new RuleError('not_approved');
-  if (!run.reopenableUntil || run.reopenableUntil <= now) throw new RuleError('reopen_expired');
   const [after] = await tx.update(payrollRuns).set({ status: 'reopened' }).where(eq(payrollRuns.id, run.id)).returning();
   const released = await tx.update(approvedDays).set({ payrollRunId: null }).where(eq(approvedDays.payrollRunId, run.id)).returning();
   await audit(tx, [

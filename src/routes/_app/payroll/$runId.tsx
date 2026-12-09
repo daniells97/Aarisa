@@ -81,7 +81,7 @@ function RunPage() {
       {run.legacy && <p className="notice notice-info" style={{ margin: 0 }}>{t('pm.legacy')}</p>}
       {frozen && (
         <p className="notice notice-info" style={{ margin: 0 }}>
-          {t('pay.lockedNote')} {run.canReopen && run.reopenableUntil && t('pay.reopenUntil', { when: f.dateTime(run.reopenableUntil) })}
+          {t('pay.lockedNote')} {run.canReopen && t('pay.reopenWhileUnpaid')}
         </p>
       )}
       {frozen && run.liveDiffersCents !== 0 && (

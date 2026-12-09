@@ -10,6 +10,7 @@ import { WarningDiamond } from './WarningDiamond';
 import { serviceLabel } from './service-label';
 import { useFormat } from './format';
 import { useClientName } from './ClientNames';
+import { PaymentsPanel, PersonActions } from './PayrollActions';
 
 type Detail = Awaited<ReturnType<typeof getPayrollDetail>>;
 type Person = Detail['people'][number];
@@ -115,10 +116,12 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
           )}
         </Panel>
 
+        <PaymentsPanel data={data} />
+
         <Panel title={t('pdt.people', { count: shown.length })}>
           {shown.length === 0
             ? <p className="panel-body muted" style={{ margin: 0 }}>{t(q ? 'pdt.noMatch' : 'pdt.none')}</p>
-            : <ul className="pdt-list">{shown.map((p) => <PersonRow key={p.key} p={p} from={data.from} to={data.to} many={data.clients.length > 1} />)}</ul>}
+            : <ul className="pdt-list">{shown.map((p) => <PersonRow key={p.key} p={p} data={data} many={data.clients.length > 1} />)}</ul>}
           {shown.length > 0 && (
             <div className="pdt-total">
               <span>{t('pdt.totalOf', { count: shown.length })}</span>
@@ -132,7 +135,8 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
 }
 
 
-function PersonRow({ p, from, to, many }: { p: Person; from: string; to: string; many: boolean }) {
+function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }) {
+  const { from, to } = data;
   const t = useT();
   const f = useFormat();
   const locale = useLocale();
@@ -159,6 +163,7 @@ function PersonRow({ p, from, to, many }: { p: Person; from: string; to: string;
       </button>
       {open && (
         <div className="pdt-body" id={id}>
+          <PersonActions p={p} data={data} />
           <dl className="pdt-sums">
             <div><dt>{t('pdt.f.work')}</dt><dd className="num">{f.money(p.workCents)}</dd></div>
             <div><dt>{t('pdt.f.bonus')}</dt><dd className="num">{f.money(p.bonusCents)}</dd></div>

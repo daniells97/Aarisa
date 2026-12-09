@@ -47,3 +47,31 @@ export const getPayrollDetail = createServerFn({ method: 'GET' })
     const from = addDays(to, -(PAYROLL_DETAIL_MAX_DAYS - 1)) > data.from ? addDays(to, -(PAYROLL_DETAIL_MAX_DAYS - 1)) : data.from;
     return loadPayrollDetail(tx, actor, { from, to, operation: data.operation });
   }));
+
+const uuid = z.string().uuid();
+const opCode = z.string().regex(/^[a-z0-9_]{1,40}$/);
+
+/** Approves the days and the payment of the dates in one step, from Payroll by driver (Dec 9 2026). */
+export const approvePayment = createServerFn({ method: 'POST' })
+  .validator(z.object({ operation: opCode, from: isoDate, to: isoDate, expectedCents: z.number().int(),
+    deductions: z.array(z.object({ loanId: uuid, amountCents: z.number().int().min(0).max(100_000_00) })).max(200) }))
+  .handler(({ data }) => run('payroll.approve', async (tx, actor) => {
+    const { approvePayDates } = await import('./pay-dates');
+    return approvePayDates(tx, actor, data);
+  }));
+
+/** "Edit this payment": reopens it and takes back its days' approval, while it isn't marked paid. */
+export const editApprovedPayment = createServerFn({ method: 'POST' })
+  .validator(z.object({ runId }))
+  .handler(({ data }) => run('payroll.reopen', async (tx, actor) => {
+    const { editPayment } = await import('./pay-dates');
+    return editPayment(tx, actor, data.runId);
+  }));
+
+/** A bonus on one person's day, any client. */
+export const saveDayBonus = createServerFn({ method: 'POST' })
+  .validator(z.object({ operation: opCode, date: isoDate, driverId: uuid.optional(), contractorId: uuid.optional(), bonusCents: z.number().int().min(0).max(5_000_00) }))
+  .handler(({ data }) => run('payroll.approve', async (tx, actor) => {
+    const { setDayBonus } = await import('./pay-dates');
+    return setDayBonus(tx, actor, data);
+  }));

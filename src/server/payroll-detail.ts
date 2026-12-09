@@ -1,6 +1,8 @@
-import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { approvedDays, extraJobView, payPeriods, payrollRuns, routes, serviceTypes } from '~/db/schema';
+import { approvedDays, extraJobView, payPeriods, payrollRuns, routes, serviceTypes, users } from '~/db/schema';
+import { can } from '~/domain/permissions';
+import { dayApprovalState } from './approvals';
 import { payeeKey } from '~/domain/payroll';
 import { assertCan, type Actor } from './actor';
 import { loansOf } from './driver-ledger';
@@ -32,6 +34,8 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     extras: { date: string; client: string; service: string; serviceEs: string | null; order: string | null; note: string | null; payCents: number; state: DayState }[];
   };
   const people = new Map<string, Person>();
+  // Per client: the money of the days not paid yet, and days without a rate among them.
+  const perClient = new Map<string, { unpaidCents: number; unpaidDays: Set<string>; missingRate: number; people: Set<string> }>();
 
   for (const op of ops) {
     const { items } = await workItems(tx, op, input.from, input.to);
@@ -56,6 +60,9 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       };
       p.clients.add(op.code);
       const state = stateOf.get(i.date) ?? 'not_approved';
+      const pc = perClient.get(op.code) ?? perClient.set(op.code, { unpaidCents: 0, unpaidDays: new Set(), missingRate: 0, people: new Set() }).get(op.code)!;
+      pc.people.add(key);
+      if (state !== 'paid') { pc.unpaidCents += i.payCents; pc.unpaidDays.add(i.date); if (i.missingRate) pc.missingRate++; }
       if (i.extraJob) {
         const j = i.extraJobId ? jobs.get(i.extraJobId) : undefined;
         p.extras.push({ date: i.date, client: op.code, service: j?.service ?? '', serviceEs: j?.serviceEs ?? null, order: j?.order ?? null, note: j?.note ?? null, payCents: i.payCents, state });
@@ -75,7 +82,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   // Loans and advances: what each driver still owes, what was given and what was taken back in these dates.
   const driverIds = [...people.values()].map((p) => p.driverId).filter((x): x is string => !!x);
   const loans = await loansOf(tx, driverIds);
-  const loanOf = new Map<string, { owedCents: number; givenCents: number; repaidCents: number; items: { kind: string; givenOn: string; amountCents: number; balanceCents: number; note: string | null; repaidInRangeCents: number }[] }>();
+  const loanOf = new Map<string, { owedCents: number; givenCents: number; repaidCents: number; items: { id: string; kind: string; givenOn: string; amountCents: number; balanceCents: number; note: string | null; repaidInRangeCents: number }[] }>();
   for (const l of loans) {
     const repaidIn = l.repayments.filter((r) => r.periodStart && r.periodStart <= input.to && (r.periodEnd ?? r.periodStart) >= input.from).reduce((s, r) => s + r.amountCents, 0);
     const given = l.givenOn >= input.from && l.givenOn <= input.to;
@@ -84,7 +91,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     e.owedCents += Math.max(0, l.balanceCents);
     if (given) e.givenCents += l.amountCents;
     e.repaidCents += repaidIn;
-    e.items.push({ kind: l.kind, givenOn: l.givenOn, amountCents: l.amountCents, balanceCents: l.balanceCents, note: l.note, repaidInRangeCents: repaidIn });
+    e.items.push({ id: l.id, kind: l.kind, givenOn: l.givenOn, amountCents: l.amountCents, balanceCents: l.balanceCents, note: l.note, repaidInRangeCents: repaidIn });
     loanOf.set(l.driverId, e);
   }
 
@@ -118,8 +125,39 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 
+  // Payments of each client in these dates (client request, Dec 9 2026): what is left to pay and can be approved
+  // here, the payments approved or paid, and the payment being prepared.
+  const owner = can(actor.role, 'payroll.approve');
+  const payments = [];
+  for (const op of ops) {
+    const pc = perClient.get(op.code);
+    const runs = await tx.select({ period: payPeriods, run: payrollRuns, by: users.name }).from(payPeriods)
+      .leftJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id)).leftJoin(users, eq(users.id, payrollRuns.approvedBy))
+      .where(and(eq(payPeriods.operationId, op.id), eq(payPeriods.kind, 'payment'), lte(payPeriods.startDate, input.to), gte(payPeriods.endDate, input.from)));
+    const done = runs.filter((r) => r.run && (r.run.status === 'approved' || r.run.status === 'paid'));
+    if (!pc && !done.length) continue;
+    const open = await openPayment(tx, op.id);
+    const approval = pc?.unpaidDays.size ? await dayApprovalState(tx, actor, { operation: op.code, from: input.from, to: input.to }) : null;
+    payments.push({
+      operation: op.code, name: op.name,
+      unpaidCents: pc?.unpaidCents ?? 0, unpaidDays: pc?.unpaidDays.size ?? 0, people: pc?.people.size ?? 0, missingRate: pc?.missingRate ?? 0,
+      blockers: approval?.blockers ?? { openExceptions: 0, missingReport: [] as string[] },
+      noCode: approval?.noCode ?? [],
+      open: open ? { runId: `${op.code}-x${open.period.id}`, start: open.period.startDate, end: open.period.endDate, reopened: !!open.run } : null,
+      done: done.map((r) => ({
+        runId: `${op.code}-x${r.period.id}`, start: r.period.startDate, end: r.period.endDate, status: r.run!.status as 'approved' | 'paid',
+        payCents: Number((r.run!.totals as { payCents?: number } | null)?.payCents ?? 0), by: r.by, at: r.run!.approvedAt?.toISOString() ?? null, paidAt: r.run!.paidAt?.toISOString() ?? null,
+      })).sort((a, b) => a.start.localeCompare(b.start)),
+    });
+  }
+  // Loan repayments already put on the payment being prepared, so the approve window starts from them.
+  const openPeriods = new Set(payments.map((x) => x.open?.runId.split('-x')[1]).filter(Boolean));
+  const onOpen = new Map(loans.map((l) => [l.id, l.repayments.filter((r) => r.periodId && openPeriods.has(r.periodId)).reduce((s, r) => s + r.amountCents, 0)]));
+
   return {
     from: input.from, to: input.to, operation: input.operation ?? null,
+    payments, owner,
+    deductedOnOpen: Object.fromEntries([...onOpen].filter(([, v]) => v > 0)),
     clients: ops.map((o) => o.code),
     people: list,
     totals: {
@@ -141,3 +179,11 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     },
   };
 }
+
+/** The payment of a client still being prepared (never approved, or reopened), if any. */
+export async function openPayment(tx: Tx, operationId: string) {
+  const [row] = await tx.select({ period: payPeriods, run: payrollRuns }).from(payPeriods).leftJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id))
+    .where(and(eq(payPeriods.operationId, operationId), eq(payPeriods.kind, 'payment'), or(isNull(payrollRuns.id), eq(payrollRuns.status, 'reopened'))));
+  return row ?? null;
+}
+

@@ -817,3 +817,28 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 }
 .pdt-body > *, .pdt-person, .pdt-list { min-width: 0; }
 .pdt-table td:first-child { white-space: nowrap; }
+
+/* Payments of the dates on screen, in Payroll by driver (Dec 9 2026). */
+.pa-list { list-style: none; margin: 0; padding: 0; }
+.pa-client { padding: 14px 20px; border-top: 1px solid var(--line-soft); display: grid; gap: 10px; }
+.pa-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pa-what { flex: 1; min-width: 200px; }
+.pa-amount { font: 600 24px var(--font-cond); }
+.pa-why { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--r-md); background: var(--amber-tint, #fff7e0); font-size: 14.5px; }
+.pa-done { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.pa-done-text { flex: 1; min-width: 180px; }
+.pa-done-do { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pa-see { font-size: 14px; }
+.pa-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.pa-sum div { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; }
+.pa-sum dt { font-size: 13px; color: var(--ink-4); } .pa-sum dd { margin: 2px 0 0; font-weight: 600; font-size: 17px; }
+.pa-sum .strong { border-color: var(--brand); } .pa-sum .strong dd { color: var(--brand); font-weight: 700; }
+.pa-loan { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pa-loan .input { width: 120px; text-align: right; }
+.pa-person-do { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 899px) {
+  .pa-client { padding: 14px 16px; }
+  .pa-row .btn, .pa-row > button { width: 100%; min-height: 44px; }
+  .pa-sum { grid-template-columns: minmax(0, 1fr); }
+  .pa-person-do .btn, .pa-person-do > button { min-height: 44px; }
+}

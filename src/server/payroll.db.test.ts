@@ -105,15 +105,15 @@ describe('payments: pay what is approved (server)', () => {
       await expect(approveDays(tx, owner, { operation: HS, from: '2026-07-13', to: '2026-07-19' })).rejects.toMatchObject({ code: 'missing_report' });
     }));
 
-  it('reopen is owner only, within 24 hours, audited; its days can be fixed and paid again', () =>
+  it('reopen is owner only, any time while not marked paid (Dec 9 2026), audited; its days can be fixed and paid again', () =>
     withRollback(async (tx) => {
       const owner = await setup(tx);
       const runId = await june(tx, owner);
       const approvedAt = new Date('2026-06-22T17:00:00Z');
       await approveRun(tx, owner, runId, 13_389_00, approvedAt);
       await expect(reopenRun(tx, actorAs('finance'), runId, approvedAt)).rejects.toBeInstanceOf(ForbiddenError);
-      await expect(reopenRun(tx, owner, runId, new Date('2026-06-23T17:00:01Z'))).rejects.toMatchObject({ code: 'reopen_expired' });
-      await reopenRun(tx, owner, runId, new Date('2026-06-23T16:59:00Z'));
+      // A month later it still reopens: only "paid" closes it.
+      await reopenRun(tx, owner, runId, new Date('2026-07-22T17:00:00Z'));
       // The days aren't paid now: the owner takes the approval back, fixes a bonus and approves again.
       await unapproveDays(tx, owner, { operation: HS, from: '2026-06-15', to: '2026-06-15' });
       const robert = await driverWithCode(tx, 'DUB061');
@@ -127,6 +127,8 @@ describe('payments: pay what is approved (server)', () => {
       expect(reopened.totals.payCents).toBe(13_399_00);
       await approveRun(tx, owner, runId, 13_399_00);
       expect((await loadRun(tx, owner, runId)).status).toBe('approved');
+      await markRunPaid(tx, owner, runId);
+      await expect(reopenRun(tx, owner, runId)).rejects.toMatchObject({ code: 'not_approved' });
       const reopens = await tx.select().from(auditLog).where(eq(auditLog.action, 'reopen'));
       expect(reopens.length).toBeGreaterThan(0);
     }));
