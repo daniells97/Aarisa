@@ -27,7 +27,8 @@ export async function copyPreviousList(page: Page) {
   if (await copy.isVisible()) {
     await copy.click();
     // What matters is the copied lines; the toast that says so goes away by itself (too fast to catch on a slow CI).
-    await expect(copy).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Confirm \d+ to confirm$/ })).toBeVisible();
+    // Copying a whole day can take a while on a cold CI dev server.
+    await expect(copy).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByRole('button', { name: /^Confirm \d+ to confirm$/ })).toBeVisible({ timeout: 20_000 });
   }
 }
