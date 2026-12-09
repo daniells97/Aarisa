@@ -749,3 +749,10 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
   .tabs.tabs-review .rv-state { font-size: 12px; white-space: normal; line-height: 1.2; overflow-wrap: anywhere; }
 }
 @media (max-width: 899px) { .rep-table th, .rep-table td { padding-left: 8px; padding-right: 8px; } }
+
+/* People without a driver code, each with its own button (Dec 9 2026). */
+.nocode-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.nocode-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.nocode-form { gap: 6px; flex-wrap: wrap; }
+.nocode-form .input { width: 110px; min-height: 36px; text-transform: uppercase; }
+@media (max-width: 899px) { .nocode-form .input { min-height: 44px; } }

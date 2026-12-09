@@ -1,3 +1,7 @@
+import { dayApprovalState } from './approvals';
+import { addPersonToday, moveToCode } from './daily';
+import { createDriver } from './people';
+import { users } from '~/db/schema';
 import { driverProfile } from './people';
 import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
@@ -97,6 +101,22 @@ describe('T-Force weekly check (server)', () => {
       const after = await loadTforceWeek(tx, owner, WEEK);
       expect(after.summary.pieces).toBe(total + 5);
       expect(after.summary.open).toBe(week.summary.open);
+    }));
+
+  it('someone on the list without a driver code is named before approving, and gets a code from the review', () =>
+    withRollback(async (tx) => {
+      await imported(tx);
+      const [u] = await tx.insert(users).values({ zitadelSub: 'test:nc-owner', name: 'Owner N', email: 'nc@test', role: 'owner' }).returning();
+      const own = actorAs('owner', u!.id);
+      const extra = await createDriver(tx, own, { fullName: 'Sin Codigo Uno', hovershipCode: null, contractorId: null, phone: null, aliases: [], active: true, setupComplete: true }, '2026-06-30');
+      await addPersonToday(tx, own, { date: '2026-06-16', driverId: extra.id });
+      const week = await loadTforceWeek(tx, own, WEEK);
+      const row = week.noCode.find((p) => p.name === 'Sin Codigo Uno')!;
+      expect(row).toMatchObject({ date: '2026-06-16' });
+      const state = await dayApprovalState(tx, own, { operation: 'tforce', from: '2026-06-15', to: '2026-06-21' });
+      expect(state.noCode.map((p) => p.name)).toContain('Sin Codigo Uno');
+      await moveToCode(tx, own, { date: '2026-06-16', from: { executionId: row.executionId }, to: { newCode: '9000ZZ' } });
+      expect((await loadTforceWeek(tx, own, WEEK)).noCode.some((p) => p.name === 'Sin Codigo Uno')).toBe(false);
     }));
 
   it('roles: viewers cannot resolve, dispatchers cannot import, wrong resolution is refused', () =>

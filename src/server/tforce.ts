@@ -278,7 +278,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
   const listStatus = new Map(listRows.filter((a) => a.routeId).map((a) => [`${a.routeId}|${a.date}`, a.status]));
   // People on the list with no driver code: the report can't find them, so they aren't paid (client request, Dec 9 2026).
   const noCode = listRows.filter((a) => !a.routeId && a.payeeDriverId && a.status !== 'off')
-    .map((a) => ({ date: a.date, name: dName.get(a.payeeDriverId!) ?? '' })).sort((x, y) => x.date.localeCompare(y.date) || x.name.localeCompare(y.name));
+    .map((a) => ({ executionId: a.id, date: a.date, name: dName.get(a.payeeDriverId!) ?? '' })).sort((x, y) => x.date.localeCompare(y.date) || x.name.localeCompare(y.name));
   // Wrong driver code: on the same day someone is on a code the client didn't report, and the client reported a code
   // with nobody on it. One of each → one card that moves the person; more → the reported codes are offered.
   const pairOf = new Map<string, { noDriverId: string; route: string; routeId: string; pieces: number }[]>();

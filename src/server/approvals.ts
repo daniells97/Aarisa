@@ -1,12 +1,13 @@
-import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { approvedDays, exceptions, reportImports, users } from '~/db/schema';
+import { approvedDays, exceptions, executionView, reportImports, users } from '~/db/schema';
 import { addDays, weekStart } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
 import { audit } from './audit';
 import { RuleError } from './errors';
 import { getOperation } from './ops';
+import { payeeNameMaps } from './people';
 
 // Approving records by day (client request, Dec 9 2026): the owner reviews any dates (one day, Dec 1–10, a week)
 // and approves them; approved days are locked and only they are paid. A payment pays approved days (payroll.ts).
@@ -63,8 +64,11 @@ export async function dayApprovalState(tx: Tx, actor: Actor, input: { operation:
   const last = approved.size ? (await tx.select({ at: approvedDays.approvedAt, by: users.name }).from(approvedDays).leftJoin(users, eq(users.id, approvedDays.approvedBy))
     .where(and(eq(approvedDays.operationId, op.id), gte(approvedDays.date, input.from), lte(approvedDays.date, input.to))).orderBy(asc(approvedDays.approvedAt)))[0] : null;
   const owner = can(actor.role, 'payroll.approve');
+  // People on a daily list with no driver code: approving is allowed, but they aren't paid those days, so the
+  // button asks first (client request, Dec 9 2026).
+  const noCode = op.driverSource === 'daily_list' && pending.length ? await withoutCode(tx, op.id, pending) : [];
   return {
-    days: dates.length, approved: [...approved].sort(), pending,
+    days: dates.length, approved: [...approved].sort(), pending, noCode,
     blockers, canApprove: owner && pending.length > 0 && blockers.openExceptions === 0 && blockers.missingReport.length === 0,
     canUndo: owner && approved.size > 0 && paid.length === 0, paid,
     approvedBy: last?.by ?? null, approvedAt: last?.at?.toISOString() ?? null, owner,
@@ -98,4 +102,14 @@ export async function unapproveDays(tx: Tx, actor: Actor, input: { operation: st
   const rows = await tx.delete(approvedDays).where(and(eq(approvedDays.operationId, op.id), inArray(approvedDays.date, dates))).returning();
   await audit(tx, rows.map((r) => ({ table: 'approved_days', recordId: r.id, action: 'delete' as const, before: r, after: null, userId: actor.userId, source: actor.source })));
   return { removed: rows.length };
+}
+
+/** People on the daily list with no driver code on these days (not marked as not working). */
+export async function withoutCode(tx: Tx, operationId: string, dates: string[]) {
+  const rows = await tx.select({ id: executionView.id, date: executionView.date, driverId: executionView.payeeDriverId }).from(executionView)
+    .where(and(eq(executionView.operationId, operationId), eq(executionView.kind, 'route'), inArray(executionView.date, dates),
+      isNull(executionView.routeId), isNotNull(executionView.payeeDriverId), ne(executionView.status, 'off')));
+  const { driver } = await payeeNameMaps(tx);
+  return rows.map((r) => ({ executionId: r.id, date: r.date, name: driver.get(r.driverId!) ?? '' }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }

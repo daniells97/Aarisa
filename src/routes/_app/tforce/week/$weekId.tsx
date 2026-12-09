@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 import { Link, createFileRoute, notFound, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
 import { addDays, weekStart } from '~/domain/dates';
 import { getDayApproval, getReviewSummary, getTforceWeek, uploadTforceReport } from '~/server/tforce-fns';
+import { giveCode } from '~/server/daily-fns';
 import type { ImportOutcome } from '~/server/imports';
 import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
 import { Dialog } from '~/ui/Dialog';
@@ -149,15 +150,15 @@ function WeeklyCheck() {
           <Panel title={t('wk.exceptions')} id="exceptions" aside={open.length > 0 && <span className="muted">{t('wk.openCount', { count: week.summary.open })}</span>}>
             {/* Notes that used to be yellow banners above the page live with the exceptions (client request, Dec 9 2026). */}
             {week.olderOpen > 0 && (
-              <p className="ex-note"><WarningDiamond size={18} />
-                <span>{t(week.olderOpen === 1 ? 'wk.olderOpenOne' : 'wk.olderOpen', { count: week.olderOpen, client: week.operation.name })}{' '}
-                  <Link to="/reviews/pending" search={{ to: addDays(week.week.start, -1), client: week.operation.code } as never}>{t('wk.olderOpenSee')}</Link></span>
-              </p>
+              <div className="ex-note">
+                <WarningDiamond size={18} />
+                <div className="stack" style={{ gap: 8 }}>
+                  <span>{t(week.olderOpen === 1 ? 'wk.olderOpenOne' : 'wk.olderOpen', { count: week.olderOpen, client: week.operation.name })}</span>
+                  <span><Link className={buttonClass('secondary', 'sm')} to="/reviews/pending" search={{ to: addDays(week.week.start, -1), client: week.operation.code } as never}>{t('wk.olderOpenButton')}</Link></span>
+                </div>
+              </div>
             )}
-            {week.noCode.length > 0 && (() => {
-              const list = week.noCode.map((p) => `${p.name} (${f.date(p.date, { weekday: 'short', day: 'numeric' })})`).join(', ');
-              return <p className="ex-note"><WarningDiamond size={18} /><span>{week.noCode.length === 1 ? t('wk.noCodeOne', { list }) : t('wk.noCode', { count: week.noCode.length, list })}</span></p>;
-            })()}
+            {week.noCode.length > 0 && <NoCodeList week={week} approved={week.approval.approved} />}
             {open.length === 0 ? <p className="panel-body muted" style={{ margin: 0 }}>{t('wk.noExceptions')}</p> : (
               <>
                 {day && <p className="panel-body row" style={{ margin: 0, paddingBottom: 0, gap: 8, justifyContent: 'space-between' }}><strong>{t('wk.dayFilter', { day: f.date(day, { weekday: 'long', day: 'numeric', month: 'short' }) })}</strong><Button size="sm" onClick={() => setDay(null)}>{t('wk.dayFilterAll')}</Button></p>}
@@ -172,6 +173,71 @@ function WeeklyCheck() {
         <RecordEdits operation={week.operation.code} edits={week.edits} />
       </>}
     </>
+  );
+}
+
+/**
+ * People on the daily list with no driver code (client request, Dec 9 2026): each one gets its code right here,
+ * the same as in Daily operations; the check runs again and their pieces join payroll.
+ */
+function NoCodeList({ week, approved }: { week: Week; approved: string[] }) {
+  const t = useT();
+  return (
+    <div className="ex-note">
+      <WarningDiamond size={18} />
+      <div className="stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
+        <span>{week.noCode.length === 1 ? t('wk.noCodeIntroOne') : t('wk.noCodeIntro', { count: week.noCode.length })}</span>
+        <ul className="nocode-list">
+          {week.noCode.map((p) => <NoCodeRow key={p.executionId} person={p} week={week} locked={approved.includes(p.date)} />)}
+        </ul>
+        <datalist id="nocode-codes">{week.grid.map((g) => <option key={g.route} value={g.route} />)}</datalist>
+      </div>
+    </div>
+  );
+}
+
+function NoCodeRow({ person, week, locked }: { person: Week['noCode'][number]; week: Week; locked: boolean }) {
+  const t = useT();
+  const f = useFormat();
+  const router = useRouter();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputId = useId();
+  const day = f.date(person.date, { weekday: 'short', day: 'numeric', month: 'short' });
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!code.trim()) return;
+    setBusy(true); setError(null);
+    try {
+      const res = await giveCode({ data: { date: person.date, from: { executionId: person.executionId }, to: { newCode: code }, operation: week.operation.code } });
+      if (!res.ok) return setError(t(`error.${res.code}` as MessageKey));
+      toast(t('wk.noCodeSaved', { name: person.name, code: code.trim().toUpperCase(), day }));
+      await router.invalidate();
+    } catch {
+      setError(t('error.generic'));
+    } finally { setBusy(false); }
+  };
+  return (
+    <li>
+      <span><strong>{person.name}</strong> · {day}</span>
+      {/* An approved day is locked: taking the approval back opens it again. */}
+      {locked
+        ? <span className="muted" title={t('wk.noCodeLockedHint')}>{t('wk.noCodeLocked')}</span>
+        : week.canResolve && !open && <Button size="sm" onClick={() => setOpen(true)}>{t('wk.noCodeGive')}</Button>}
+      {open && (
+        <form className="row nocode-form" onSubmit={save}>
+          <label className="visually-hidden" htmlFor={inputId}>{t('wk.noCodeLabel', { name: person.name, day })}</label>
+          <input id={inputId} className="input" list="nocode-codes" autoCapitalize="characters" spellCheck={false} autoFocus placeholder="9000A"
+            value={code} onChange={(e) => setCode(e.target.value)} aria-invalid={!!error || undefined} />
+          <Button type="submit" size="sm" variant="primary" disabled={busy || !code.trim()}>{t('wk.noCodeSave')}</Button>
+          <Button size="sm" onClick={() => { setOpen(false); setError(null); }}>{t('common.cancel')}</Button>
+          {error && <span role="alert" className="field-error" style={{ flexBasis: '100%' }}>{error}</span>}
+        </form>
+      )}
+    </li>
   );
 }
 

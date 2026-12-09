@@ -1686,6 +1686,20 @@ export const en = {
   "rep.goneWarn": "Updating leaves the {count} lines not in this file without pieces (and the check flags them again).",
   "rep.goneWarnOne": "Updating leaves the line not in this file without pieces (and the check flags it again).",
   "rr.openForm": "Correct the pieces by hand",
+  "wk.olderOpenButton": "See earlier weeks",
+  "wk.noCodeIntro": "{count} people worked without a driver code. The report can't find them, so they aren't paid those days until they get their driver code:",
+  "wk.noCodeIntroOne": "1 person worked without a driver code. The report can't find them, so they aren't paid that day until they get their driver code:",
+  "wk.noCodeGive": "Give their driver code",
+  "wk.noCodeLabel": "Driver code for {name}, {day}",
+  "wk.noCodeSave": "Save",
+  "wk.noCodeSaved": "{name} is on {code} on {day}.",
+  "ad.noCodeTitle": "Approve anyway?",
+  "ad.noCodeBody": "{count} people worked without a driver code and won't be paid those days:",
+  "ad.noCodeBodyOne": "1 person worked without a driver code and won't be paid that day:",
+  "ad.noCodeHint": "You can give them their driver code in the Exceptions panel before approving.",
+  "ad.approveAnyway": "Approve anyway",
+  "wk.noCodeLocked": "Day approved",
+  "wk.noCodeLockedHint": "To give them a driver code, take back that day's approval first.",
 } as const;
 
 export type MessageKey = keyof typeof en;

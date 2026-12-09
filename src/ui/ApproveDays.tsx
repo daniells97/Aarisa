@@ -4,6 +4,7 @@ import { useT, type MessageKey } from '~/i18n';
 import { approveDayRange, getDayApproval, unapproveDayRange } from '~/server/tforce-fns';
 import { Button, buttonClass } from './Button';
 import { WarningDiamond } from './WarningDiamond';
+import { Dialog } from './Dialog';
 import { useFormat } from './format';
 import { useToast } from './Toast';
 
@@ -23,6 +24,8 @@ export function ApproveDays({ operation, from, to, version, initial }: { operati
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const [tip, setTip] = useState(false);
+  // People without a driver code aren't paid those days: the button asks before approving (Dec 9 2026).
+  const [ask, setAsk] = useState(false);
   const tipId = useId();
   useEffect(() => {
     let live = true;
@@ -66,7 +69,7 @@ export function ApproveDays({ operation, from, to, version, initial }: { operati
           <span className="ad-approve" onMouseLeave={() => setTip(false)}>
             <button type="button" className={buttonClass('primary')} aria-disabled={blocked || busy}
               aria-describedby={blocked && reason ? tipId : undefined} onBlur={() => setTip(false)}
-              onClick={() => (blocked ? setTip((v) => !v) : busy ? undefined : void act(approveDayRange, 'ad.done'))}>
+              onClick={() => (blocked ? setTip((v) => !v) : busy ? undefined : state.noCode.length ? setAsk(true) : void act(approveDayRange, 'ad.done'))}>
               {from === to ? t('ad.approveDay', { day: short(from) }) : t('ad.approveRange', { start: short(from), end: short(to) })}
             </button>
             {blocked && reason && <span role="tooltip" id={tipId} className={tip ? 'ad-tip open' : 'ad-tip'}><WarningDiamond size={16} />{reason}</span>}
@@ -74,6 +77,17 @@ export function ApproveDays({ operation, from, to, version, initial }: { operati
         );
       })()}
       {state.canUndo && <Button disabled={busy} onClick={() => act(unapproveDayRange, 'ad.undone')}>{t('ad.undo')}</Button>}
+      {ask && (
+        <Dialog open onClose={() => setAsk(false)} title={t('ad.noCodeTitle')}
+          footer={<>
+            <Button onClick={() => setAsk(false)}>{t('common.cancel')}</Button>
+            <Button variant="primary" disabled={busy} onClick={() => { setAsk(false); void act(approveDayRange, 'ad.done'); }}>{t('ad.approveAnyway')}</Button>
+          </>}>
+          <p style={{ marginTop: 0 }}>{t(state.noCode.length === 1 ? 'ad.noCodeBodyOne' : 'ad.noCodeBody', { count: state.noCode.length })}</p>
+          <ul style={{ margin: 0 }}>{state.noCode.map((p) => <li key={p.executionId}>{p.name} ({f.date(p.date, { weekday: 'short', day: 'numeric' })})</li>)}</ul>
+          <p className="muted" style={{ marginBottom: 0 }}>{t('ad.noCodeHint')}</p>
+        </Dialog>
+      )}
       {state.paid.length > 0 && <span className="ad-status muted">{t('ad.paidLocked')}</span>}
     </div>
   );
