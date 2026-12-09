@@ -12,6 +12,7 @@ import {
 } from '~/ui';
 
 import { ReviewTabs } from '~/ui/ReviewTabs';
+import { getDayApproval, getReviewSummary } from '~/server/tforce-fns';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { EditMark, RecordEdits, ReportRecord } from '~/ui/ReportRecord';
 import { Dialog } from '~/ui/Dialog';
@@ -26,7 +27,12 @@ export const Route = createFileRoute('/_app/hovership/week/$weekId')({
   },
   validateSearch: z.object({ op: z.string().regex(/^[a-z0-9_]{1,40}$/).optional() }),
   loaderDeps: ({ search }) => ({ op: search.op }),
-  loader: ({ params, deps }) => getHovershipWeek({ data: { start: params.weekId, operation: deps.op } }),
+  // The client tabs load with the page, so a reload doesn't show the page first and push it down after (Dec 9 2026).
+  loader: async ({ params, deps }) => {
+    const [week, reviewTabs] = await Promise.all([getHovershipWeek({ data: { start: params.weekId, operation: deps.op } }), getReviewSummary({ data: { start: params.weekId } })]);
+    const approval = await getDayApproval({ data: { operation: week.operation.code, from: params.weekId, to: addDays(params.weekId, 6) } });
+    return { ...week, reviewTabs, approval };
+  },
   component: HovershipWeek,
 });
 
@@ -90,11 +96,11 @@ function HovershipWeek() {
         actions={
           <div className="row review-actions">
             {uploadButton()}
-            <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />
+            <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} initial={week.approval} />
           </div>
         }
       />
-      <ReviewTabs start={week.week.start} version={week} />
+      <ReviewTabs start={week.week.start} version={week} initial={week.reviewTabs} />
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('hs.upload')} />
       {uploadError && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{uploadError}</p>}

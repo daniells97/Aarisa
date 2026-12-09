@@ -14,14 +14,14 @@ const shown = new Map<string, Summary>();
  * yet, exceptions open, ready for payroll or closed. A client added later gets its tab on its own.
  * The open tab: same kind of week page and the same ?op= (none for the first client of each kind). `version` is the page's own data: when it reloads (an upload, a resolved exception) the tabs refresh too.
  */
-export function ReviewTabs({ start, version }: { start: string; version: unknown }) {
+export function ReviewTabs({ start, version, initial }: { start: string; version: unknown; initial?: Summary }) {
   const t = useT();
   const path = useRouterState({ select: (x) => x.location.pathname });
   const op = useRouterState({ select: (x) => (x.location.search as { op?: string }).op });
-  const [rows, setRows] = useState<Summary | null>(shown.get(start) ?? null);
+  const [rows, setRows] = useState<Summary | null>(initial ?? shown.get(start) ?? null);
   useEffect(() => {
     let live = true;
-    setRows(shown.get(start) ?? null);
+    setRows(initial ?? shown.get(start) ?? null);
     getReviewSummary({ data: { start } }).then((r) => { shown.set(start, r); if (live) setRows(r); }).catch(() => {});
     return () => { live = false; };
   }, [start, version]);

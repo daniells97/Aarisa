@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { Link, createFileRoute, notFound, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
 import { addDays, weekStart } from '~/domain/dates';
-import { getTforceWeek, uploadTforceReport } from '~/server/tforce-fns';
+import { getDayApproval, getReviewSummary, getTforceWeek, uploadTforceReport } from '~/server/tforce-fns';
 import type { ImportOutcome } from '~/server/imports';
 import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
 import { Dialog } from '~/ui/Dialog';
@@ -22,7 +22,12 @@ export const Route = createFileRoute('/_app/tforce/week/$weekId')({
   },
   validateSearch: z.object({ op: z.string().regex(/^[a-z0-9_]{1,40}$/).optional() }),
   loaderDeps: ({ search }) => ({ op: search.op }),
-  loader: ({ params, deps }) => getTforceWeek({ data: { start: params.weekId, operation: deps.op } }),
+  // The client tabs load with the page, so a reload doesn't show the page first and push it down after (Dec 9 2026).
+  loader: async ({ params, deps }) => {
+    const [week, reviewTabs] = await Promise.all([getTforceWeek({ data: { start: params.weekId, operation: deps.op } }), getReviewSummary({ data: { start: params.weekId } })]);
+    const approval = await getDayApproval({ data: { operation: week.operation.code, from: params.weekId, to: addDays(params.weekId, 6) } });
+    return { ...week, reviewTabs, approval };
+  },
   component: WeeklyCheck,
 });
 
@@ -85,10 +90,10 @@ function WeeklyCheck() {
         actions={
           <div className="row review-actions">
             {upload()}
-            {hasReport && <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} />}
+            {hasReport && <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} initial={week.approval} />}
           </div>
         } />
-      <ReviewTabs start={week.week.start} version={week} />
+      <ReviewTabs start={week.week.start} version={week} initial={week.reviewTabs} />
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
       {week.olderOpen > 0 && (
         <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={22} />

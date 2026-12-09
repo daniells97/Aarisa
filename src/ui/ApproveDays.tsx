@@ -14,12 +14,12 @@ type State = Awaited<ReturnType<typeof getDayApproval>>;
  * Approved days are locked and only they are paid. Owner only; the owner can take it back until it's paid.
  * It sits in the page header, next to "Upload a report", as buttons with a short status (Dec 9 2026).
  */
-export function ApproveDays({ operation, from, to, version }: { operation: string; from: string; to: string; version?: unknown }) {
+export function ApproveDays({ operation, from, to, version, initial }: { operation: string; from: string; to: string; version?: unknown; initial?: State }) {
   const t = useT();
   const f = useFormat();
   const toast = useToast();
   const router = useRouter();
-  const [state, setState] = useState<State | null>(null);
+  const [state, setState] = useState<State | null>(initial ?? null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const [tip, setTip] = useState(false);
