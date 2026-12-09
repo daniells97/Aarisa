@@ -1,4 +1,7 @@
+import { and, asc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
+import { exceptions } from '~/db/schema';
+import { weekStart } from '~/domain/dates';
 import type { Actor } from './actor';
 import { listOperations } from './ops';
 import { overviewOrder } from './overview';
@@ -26,4 +29,44 @@ export async function loadReviewSummary(tx: Tx, actor: Actor, start: string) {
     }
   }
   return out;
+}
+
+
+const LIST_TYPES = ['no_driver', 'unknown_name', 'no_pieces', 'low_pieces', 'unconfirmed'] as const;
+
+/**
+ * Open differences of every client and week, optionally within dates (client request, Dec 9 2026: review by day,
+ * by month or any period; approving stays per week / pay period). Daily-list clients bring their week's full data
+ * so each difference is resolved right there; report clients bring their unknown driver codes with a link.
+ */
+export async function loadPending(tx: Tx, actor: Actor, range: { from?: string; to?: string; operation?: string }) {
+  const ops = overviewOrder(await listOperations(tx)).filter((o) => !range.operation || o.code === range.operation);
+  const rows = ops.length ? await tx.select({ operationId: exceptions.operationId, periodStart: exceptions.periodStart, date: exceptions.date, type: exceptions.type, details: exceptions.details })
+    .from(exceptions).where(and(eq(exceptions.status, 'open'), inArray(exceptions.operationId, ops.map((o) => o.id)),
+      range.from ? gte(exceptions.date, range.from) : undefined, range.to ? lte(exceptions.date, range.to) : undefined))
+    .orderBy(asc(exceptions.date)) : [];
+  const lists = [];
+  const reports = [];
+  for (const o of ops) {
+    const mine = rows.filter((r) => r.operationId === o.id);
+    if (o.driverSource === 'daily_list') {
+      for (const start of [...new Set(mine.filter((r) => (LIST_TYPES as readonly string[]).includes(r.type)).map((r) => weekStart(r.date)))].sort()) {
+        lists.push({ code: o.code, name: o.name, op: o.op, start, week: await loadTforceWeek(tx, actor, start, o.code) });
+      }
+    } else {
+      for (const r of mine.filter((x) => x.type === 'unknown_driver_code')) {
+        const d = r.details as { code?: string; name?: string; rows?: unknown[] };
+        reports.push({ code: o.code, name: o.name, op: o.op, start: weekStart(r.date), date: r.date, driverCode: d.code ?? '', driverName: d.name ?? '', days: d.rows?.length ?? 0 });
+      }
+    }
+  }
+  return { lists, reports, from: range.from ?? null, to: range.to ?? null };
+}
+
+/** Open differences per client in weeks before `start` (the Overview says so, not only the week shown). */
+export async function olderOpen(tx: Tx, start: string) {
+  const rows = await tx.select({ operationId: exceptions.operationId, n: sql<number>`count(*)::int` }).from(exceptions)
+    .where(and(eq(exceptions.status, 'open'), lt(exceptions.date, start), inArray(exceptions.type, [...LIST_TYPES, 'unknown_driver_code'])))
+    .groupBy(exceptions.operationId);
+  return new Map(rows.map((r) => [r.operationId, r.n]));
 }

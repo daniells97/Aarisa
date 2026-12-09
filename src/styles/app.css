@@ -629,3 +629,11 @@ li.new-record { background: var(--brand-tint); display: flex; flex-direction: co
 .grid-table .cell-btn { all: unset; cursor: pointer; display: inline-block; min-width: 100%; min-height: 28px; text-align: right; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
 .grid-table .cell-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 .ex-daylink { display: inline-block; margin-top: 8px; font-size: 14px; }
+
+/* Review one day of the week; pending across weeks. */
+.grid-table .day-btn { all: unset; cursor: pointer; padding: 6px 8px; min-height: 32px; border-radius: 6px; text-decoration: underline dotted; text-underline-offset: 3px; }
+.grid-table .day-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.grid-table .day-btn[aria-pressed='true'] { background: var(--brand); color: #fff; text-decoration: none; }
+.grid-table td.day-off { opacity: .35; }
+.rv-bar { gap: 16px; align-items: center; flex-wrap: wrap; }
+.rv-pending { font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }

@@ -21,10 +21,12 @@ export function ReviewTabs({ start, version }: { start: string; version: unknown
     getReviewSummary({ data: { start } }).then((r) => live && setRows(r)).catch(() => {});
     return () => { live = false; };
   }, [start, version]);
-  if (!rows || rows.length < 2) return null;
+  const pending = <Link to="/reviews/pending" className="rv-pending">{t('rv.pending')}</Link>;
+  if (!rows || rows.length < 2) return <div className="row rv-bar">{pending}</div>;
   const status = (r: Summary[number]) =>
     r.state === 'waiting' ? t('rv.waiting') : r.state === 'open' ? (r.open === 1 ? t('rv.openOne') : t('rv.open', { count: r.open })) : r.state === 'ready' ? t('rv.ready') : t('rv.locked');
   return (
+    <div className="row rv-bar">
     <nav className="tabs tabs-contract tabs-review" aria-label={t('rv.tabs')}>
       {rows.map((r) => (
         <Link key={r.code} to={r.kind === 'daily_list' ? '/tforce/week/$weekId' : '/hovership/week/$weekId'} params={{ weekId: start }}
@@ -35,5 +37,7 @@ export function ReviewTabs({ start, version }: { start: string; version: unknown
         </Link>
       ))}
     </nav>
+    {pending}
+    </div>
   );
 }

@@ -9,6 +9,7 @@ import { listOperations } from './ops';
 import { listRuns } from './payroll';
 import { loadTforceWeek } from './tforce';
 import { loadSettlements } from './settlements';
+import { olderOpen } from './reviews';
 
 // Overview (spec 6.2) for both operations. Late payments join with Settlements in Phase 3.
 
@@ -18,6 +19,7 @@ type OpRef = { operation: string; client: string; op?: string };
 export type NeedItem =
   | { kind: 'late_payment'; operation: string; lineKind: string; periodStart: string | null; periodEnd: string | null; reference: string | null; missingCents: number; daysLate: number; count: number; lineId: string }
   | (OpRef & { kind: 'tforce_exceptions'; count: number; week: string })
+  | (OpRef & { kind: 'older_open'; count: number; before: string })
   | (OpRef & { kind: 'unknown_codes'; count: number; week: string })
   | (OpRef & { kind: 'run_ready'; runId: string; start: string; end: string; payCents: number })
   | (OpRef & { kind: 'run_blocked'; runId: string; start: string; end: string; reason: string })
@@ -155,6 +157,9 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
   // Most urgent first: things that block payroll, then payroll to approve, then money already lost.
   const needs: NeedItem[] = [];
   for (const { o, w } of focus.list) if (w.summary.open) needs.push({ ...ref(o), kind: 'tforce_exceptions', count: w.summary.open, week: start });
+  // Differences left open in earlier weeks, not only the week shown.
+  const older = await olderOpen(tx, start);
+  for (const o of ops) if (older.get(o.id)) needs.push({ ...ref(o), kind: 'older_open', count: older.get(o.id)!, before: start });
   for (const { o, w } of focus.rep) {
     if (w.unknownCodes.length) needs.push({ ...ref(o), kind: 'unknown_codes', count: w.unknownCodes.length, week: start });
     if (w.missingRates) needs.push({ ...ref(o), kind: 'missing_rates', count: w.missingRates, week: start });

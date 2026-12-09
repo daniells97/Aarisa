@@ -38,6 +38,9 @@ function WeeklyCheck() {
   const range = `${f.date(week.week.start, { month: 'long', day: 'numeric' })} – ${f.date(lastDay, { month: 'long', day: 'numeric' })}`;
   const hasReport = week.summary.routeDays > 0;
   const open = week.exceptions.filter((e) => e.status === 'open');
+  // Review one day of the week (client request, Dec 9 2026); approving stays per week.
+  const [day, setDay] = useState<string | null>(null);
+  const shownOpen = day ? open.filter((e) => e.date === day) : open;
 
   const send = async (file: { fileName: string; text: string; xlsx?: boolean }, columnOverride?: Record<string, string>) => {
     setError(null); setOutcome(null); setReading(file.fileName);
@@ -130,10 +133,14 @@ function WeeklyCheck() {
           ]} />
         </Panel>
         <div className="week-layout">
-          <Grid week={week} />
+          <Grid week={week} day={day} onDay={setDay} />
           <Panel title={t('wk.exceptions')} id="exceptions" aside={open.length > 0 && <span className="muted">{t('wk.openCount', { count: week.summary.open })}</span>}>
             {open.length === 0 ? <p className="panel-body muted" style={{ margin: 0 }}>{t('wk.noExceptions')}</p> : (
-              <><NoPiecesBulk week={week} /><ExceptionList items={open} week={week} /></>
+              <>
+                {day && <p className="panel-body row" style={{ margin: 0, paddingBottom: 0, gap: 8, justifyContent: 'space-between' }}><strong>{t('wk.dayFilter', { day: f.date(day, { weekday: 'long', day: 'numeric', month: 'short' }) })}</strong><Button size="sm" onClick={() => setDay(null)}>{t('wk.dayFilterAll')}</Button></p>}
+                {!day && <NoPiecesBulk week={week} />}
+                {shownOpen.length ? <ExceptionList items={shownOpen} week={week} /> : <p className="panel-body muted" style={{ margin: 0 }}>{t('wk.noExceptions')}</p>}
+              </>
             )}
             {open.some((e) => e.type === 'low_pieces' || e.type === 'no_pieces') && <p className="panel-body muted" style={{ margin: 0, paddingTop: 12, fontSize: 13.5 }}>{t('wk.askHint', { client: week.operation.name })}</p>}
             <ResolvedList items={week.exceptions.filter((e) => e.status === 'resolved')} />
@@ -144,7 +151,7 @@ function WeeklyCheck() {
   );
 }
 
-function Grid({ week }: { week: Week }) {
+function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d: string | null) => void }) {
   // A highlighted number opens that difference with its solutions (client request, Dec 9 2026).
   const [detail, setDetail] = useState<{ route: string; date: string } | null>(null);
   const here = detail ? week.exceptions.filter((e) => e.status === 'open' && e.route === detail.route && e.date === detail.date) : [];
@@ -160,7 +167,11 @@ function Grid({ week }: { week: Week }) {
           <thead>
             <tr>
               <th scope="col">{t('wk.route')}</th><th scope="col">{t('wk.driver')}</th>
-              {week.days.map((d) => <th key={d} scope="col" className="cell">{f.date(d, { weekday: 'short' })}</th>)}
+              {week.days.map((d) => (
+                <th key={d} scope="col" className={`cell${day === d ? ' day-on' : ''}`}>
+                  <button type="button" className="day-btn" aria-pressed={day === d} title={t('wk.dayFilterHint')} onClick={() => onDay(day === d ? null : d)}>{f.date(d, { weekday: 'short' })}</button>
+                </th>
+              ))}
               <th scope="col" className="cell">{t('wk.week')}</th>
             </tr>
           </thead>
@@ -171,7 +182,7 @@ function Grid({ week }: { week: Week }) {
                   <th scope="row" style={{ fontWeight: 400 }}><RoutePlate code={g.route} size="sm" /></th>
                   <td>{g.missingDay ? t('wk.missingDay', { day: f.date(g.missingDay, { weekday: 'long' }) }) : g.driver ?? (g.drivers > 1 ? t('wk.twoDrivers', { n: g.drivers }) : '–')}</td>
                   {g.cells.map((c, i) => (
-                    <td key={i} className={`cell${c == null ? ' empty' : ''}${g.flags[i] ? ' flag' : ''}`}>
+                    <td key={i} className={`cell${c == null ? ' empty' : ''}${g.flags[i] ? ' flag' : ''}${day === week.days[i] ? ' day-on' : ''}${day && day !== week.days[i] ? ' day-off' : ''}`}>
                       {g.flags[i]
                         ? <button type="button" className="cell-btn" title={t('wk.cellHint')} onClick={() => setDetail({ route: g.route, date: week.days[i]! })}>
                             {c == null ? '–' : f.number(c)}<span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>

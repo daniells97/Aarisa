@@ -187,6 +187,11 @@ function Need({ item }: { item: NeedItem }) {
       body = t('ov.tforceExceptionsBody', { client: item.client });
       action = <Link className={buttonClass('primary', 'sm')} to="/tforce/week/$weekId" params={{ weekId: item.week }} search={{ op: item.op }}>{t('ov.review')}</Link>;
       break;
+    case 'older_open':
+      title = t(item.count === 1 ? 'ov.olderOpenOne' : 'ov.olderOpen', { count: item.count, client: item.client });
+      body = t('ov.olderOpenBody', { date: f.date(item.before, { month: 'short', day: 'numeric' }) });
+      action = <Link className={buttonClass('primary', 'sm')} to="/reviews/pending" search={{ to: addDays(item.before, -1), client: item.operation } as never}>{t('ov.review')}</Link>;
+      break;
     case 'late_payment': {
       const client = clientName(item.operation);
       const what = item.lineKind === 'invoice' && item.periodEnd ? t('st.weekEnding', { date: f.date(item.periodEnd, { month: 'short', day: 'numeric' }) })

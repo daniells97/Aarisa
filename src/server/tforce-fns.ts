@@ -5,7 +5,7 @@ import { todayLA } from '~/domain/dates';
 import { db } from '~/db/client';
 import { requireSignedIn } from './auth';
 import { read, run } from './fn';
-import { loadReviewSummary } from './reviews';
+import { loadPending, loadReviewSummary } from './reviews';
 import { overviewOrder } from './overview';
 import { listOperations } from './ops';
 import { latestHovershipWeek } from './hovership';
@@ -27,6 +27,11 @@ export const getDefaultTforceWeek = createServerFn({ method: 'GET' })
 export const getReviewSummary = createServerFn({ method: 'GET' })
   .validator(z.object({ start: isoDate }))
   .handler(({ data }) => read('payroll.view', (tx, actor) => loadReviewSummary(tx, actor, data.start)));
+
+/** Every open difference, of any week, optionally within dates and for one client. */
+export const getPending = createServerFn({ method: 'GET' })
+  .validator(z.object({ from: isoDate.optional(), to: isoDate.optional(), operation }))
+  .handler(({ data }) => read('payroll.view', (tx, actor) => loadPending(tx, actor, data)));
 
 /** Where Reports and weekly check opens: the first client's latest week with data. */
 export const getDefaultReview = createServerFn({ method: 'GET' })

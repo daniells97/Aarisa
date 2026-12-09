@@ -33,6 +33,7 @@ import { Route as AppHovershipTodayRouteImport } from './routes/_app/hovership/t
 import { Route as AppPayrollIndexRouteImport } from './routes/_app/payroll/index'
 import { Route as AppPayrollRunIdRouteImport } from './routes/_app/payroll/$runId'
 import { Route as AppReviewsIndexRouteImport } from './routes/_app/reviews/index'
+import { Route as AppReviewsPendingRouteImport } from './routes/_app/reviews/pending'
 import { Route as AppSettingsAuditRouteImport } from './routes/_app/settings/audit'
 import { Route as AppSettingsRatesRouteImport } from './routes/_app/settings/rates'
 import { Route as AppSettingsTeamRouteImport } from './routes/_app/settings/team'
@@ -171,6 +172,11 @@ const AppReviewsIndexRoute = AppReviewsIndexRouteImport.update({
   path: '/reviews/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppReviewsPendingRoute = AppReviewsPendingRouteImport.update({
+  id: '/reviews/pending',
+  path: '/reviews/pending',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsAuditRoute = AppSettingsAuditRouteImport.update({
   id: '/settings/audit',
   path: '/settings/audit',
@@ -289,6 +295,7 @@ export interface FileRoutesByFullPath {
   '/extra-jobs/new': typeof AppExtraJobsNewRoute
   '/hovership/today': typeof AppHovershipTodayRoute
   '/payroll/$runId': typeof AppPayrollRunIdRoute
+  '/reviews/pending': typeof AppReviewsPendingRoute
   '/settings/audit': typeof AppSettingsAuditRoute
   '/settings/rates': typeof AppSettingsRatesRoute
   '/settings/team': typeof AppSettingsTeamRoute
@@ -332,6 +339,7 @@ export interface FileRoutesByTo {
   '/extra-jobs/new': typeof AppExtraJobsNewRoute
   '/hovership/today': typeof AppHovershipTodayRoute
   '/payroll/$runId': typeof AppPayrollRunIdRoute
+  '/reviews/pending': typeof AppReviewsPendingRoute
   '/settings/audit': typeof AppSettingsAuditRoute
   '/settings/rates': typeof AppSettingsRatesRoute
   '/settings/team': typeof AppSettingsTeamRoute
@@ -377,6 +385,7 @@ export interface FileRoutesById {
   '/_app/extra-jobs/new': typeof AppExtraJobsNewRoute
   '/_app/hovership/today': typeof AppHovershipTodayRoute
   '/_app/payroll/$runId': typeof AppPayrollRunIdRoute
+  '/_app/reviews/pending': typeof AppReviewsPendingRoute
   '/_app/settings/audit': typeof AppSettingsAuditRoute
   '/_app/settings/rates': typeof AppSettingsRatesRoute
   '/_app/settings/team': typeof AppSettingsTeamRoute
@@ -422,6 +431,7 @@ export interface FileRouteTypes {
     | '/extra-jobs/new'
     | '/hovership/today'
     | '/payroll/$runId'
+    | '/reviews/pending'
     | '/settings/audit'
     | '/settings/rates'
     | '/settings/team'
@@ -465,6 +475,7 @@ export interface FileRouteTypes {
     | '/extra-jobs/new'
     | '/hovership/today'
     | '/payroll/$runId'
+    | '/reviews/pending'
     | '/settings/audit'
     | '/settings/rates'
     | '/settings/team'
@@ -509,6 +520,7 @@ export interface FileRouteTypes {
     | '/_app/extra-jobs/new'
     | '/_app/hovership/today'
     | '/_app/payroll/$runId'
+    | '/_app/reviews/pending'
     | '/_app/settings/audit'
     | '/_app/settings/rates'
     | '/_app/settings/team'
@@ -725,6 +737,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppReviewsIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/reviews/pending': {
+      id: '/_app/reviews/pending'
+      path: '/reviews/pending'
+      fullPath: '/reviews/pending'
+      preLoaderRoute: typeof AppReviewsPendingRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/audit': {
       id: '/_app/settings/audit'
       path: '/settings/audit'
@@ -865,6 +884,7 @@ interface AppRouteChildren {
   AppExtraJobsNewRoute: typeof AppExtraJobsNewRoute
   AppHovershipTodayRoute: typeof AppHovershipTodayRoute
   AppPayrollRunIdRoute: typeof AppPayrollRunIdRoute
+  AppReviewsPendingRoute: typeof AppReviewsPendingRoute
   AppSettingsAuditRoute: typeof AppSettingsAuditRoute
   AppSettingsRatesRoute: typeof AppSettingsRatesRoute
   AppSettingsTeamRoute: typeof AppSettingsTeamRoute
@@ -891,6 +911,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppExtraJobsNewRoute: AppExtraJobsNewRoute,
   AppHovershipTodayRoute: AppHovershipTodayRoute,
   AppPayrollRunIdRoute: AppPayrollRunIdRoute,
+  AppReviewsPendingRoute: AppReviewsPendingRoute,
   AppSettingsAuditRoute: AppSettingsAuditRoute,
   AppSettingsRatesRoute: AppSettingsRatesRoute,
   AppSettingsTeamRoute: AppSettingsTeamRoute,
