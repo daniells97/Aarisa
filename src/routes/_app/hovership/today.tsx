@@ -64,6 +64,8 @@ function HovershipTodayPage() {
   const s = day.summary;
   // The new-record line: open when the list is empty, or after "+ Add record".
   const [adding, setAdding] = useState(false);
+  // Phone (Dec 9 2026, same as T-Force): one line per person; tap it to edit. Lines to confirm open by themselves.
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   const draftOpen = day.canEdit && (adding || day.rows.length === 0);
 
   // "Confirm and send list", as on T-Force: confirms the usual routes and emails the list to the people marked for it.
@@ -171,10 +173,6 @@ function HovershipTodayPage() {
     r.status === 'changed' && r.usual.length ? t('td.usualIs', { name: r.usual.map((u) => u.code).join(', ') }) : null,
     r.status === 'covered' ? t('hd.coveredBy', { name: r.today.name }) : null,
   ].filter(Boolean).join(' · ');
-
-  const who = (r: Row) => (
-    <><strong>{r.name}</strong>{r.code && <span style={{ display: 'block', marginTop: 4 }}><RoutePlate code={r.code} /></span>}</>
-  );
 
   const actions = (r: Row) => (
     <>
@@ -295,19 +293,35 @@ function HovershipTodayPage() {
                 </table>
               </div>
               <SortSelect sort={order.sort} choose={order.choose} labels={sortLabels} />
-              <ul className="route-cards phone-only">
-                {order.lines.map((r) => (
-                  <li key={r.driverId}>
-                    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div>{who(r)}</div>
-                      <span className="status-cell">{statusCell(r)}{removeX(r)}</span>
-                    </div>
-                    {picker(r)}
-                    <span className="sub">{about(r)}</span>
-                    {routesOf(r)}
-                    {actions(r)}
-                  </li>
-                ))}
+              <ul className="route-cards compact-cards phone-only">
+                {order.lines.map((r) => {
+                  const attention = r.status === 'proposed' || r.status === 'none';
+                  const isOpen = opened[r.driverId] ?? (attention && day.canEdit);
+                  return (
+                    <li key={r.driverId} className={isOpen ? 'open' : undefined}>
+                      <div className={`cc-head${attention ? ' cc-attention' : ''}`}>
+                        <button type="button" className="cc-toggle" data-past-ok aria-expanded={isOpen}
+                          onClick={() => setOpened((o) => ({ ...o, [r.driverId]: !isOpen }))}
+                          aria-label={t(isOpen ? 'td.cc.close' : 'td.cc.open', { name: r.name })}>
+                          <span className="cc-name">{r.name}</span>
+                          <span className="cc-meta">
+                            {r.code && <RoutePlate code={r.code} size="sm" />}
+                            {r.sortCodes.length > 0 && <span className="cc-routes">{r.sortCodes.map((x) => x.code).join(', ')}</span>}
+                          </span>
+                          <Icon name="chevronDown" width={18} height={18} className="icon cc-chev" />
+                        </button>
+                        <span className="status-cell">{statusCell(r)}</span>
+                      </div>
+                      {isOpen && <div className="cc-body">
+                        <div className="row" style={{ justifyContent: 'flex-end' }}>{removeX(r)}</div>
+                        {picker(r)}
+                        <span className="sub">{r.status === 'covered' ? t('hd.coversFor', { name: r.name }) + ' · ' : ''}{about(r)}</span>
+                        {routesOf(r)}
+                        {actions(r)}
+                      </div>}
+                    </li>
+                  );
+                })}
                 {draftOpen && <HovershipRecord day={day} dateLabel={dateLabel} layout="card" focus={adding} onCancel={() => setAdding(false)} />}
               </ul>
             </>
