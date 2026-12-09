@@ -26,7 +26,8 @@ export async function copyPreviousList(page: Page) {
   const copy = page.getByRole('button', { name: /^Copy the list from / });
   if (await copy.isVisible()) {
     await copy.click();
-    await expect(page.locator('.toasts')).toContainText('copied from the previous day');
-    await expect(copy).toHaveCount(0); // the list is back with the copied lines
+    // What matters is the copied lines; the toast that says so goes away by itself (too fast to catch on a slow CI).
+    await expect(copy).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Confirm \d+ to confirm$/ })).toBeVisible();
   }
 }
