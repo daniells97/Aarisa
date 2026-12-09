@@ -900,7 +900,6 @@ export const es: Record<MessageKey, string> = {
   "rp.week": "Semana",
   "rp.day": "Un día",
   "rp.range": "Rango de fechas",
-  "rp.period": "Periodo de pago",
   "pd.onlyPending": "Solo pendientes",
   "pd.titleDay": "Revisión del {day}",
   "pd.titleRange": "Revisión del {start} al {end}",
@@ -1578,7 +1577,4 @@ export const es: Record<MessageKey, string> = {
   "hi.pay.notApproved": "Sin aprobar",
   "hi.pay.toPay": "Aprobado, por pagar",
   "error.payment_open": "Este cliente ya tiene un pago en curso. Apruébalo o elimínalo primero.",
-  "rp.prevPeriod": "Periodo de pago anterior",
-  "rp.nextPeriod": "Periodo de pago siguiente",
-  "rp.oneDayHint": "Para un solo día, deja «Hasta» vacío o pon la misma fecha.",
 };

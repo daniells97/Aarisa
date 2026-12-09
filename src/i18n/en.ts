@@ -898,7 +898,6 @@ export const en = {
   "rp.week": "Week",
   "rp.day": "One day",
   "rp.range": "Date range",
-  "rp.period": "Pay period",
   "pd.onlyPending": "Pending only",
   "pd.titleDay": "Review of {day}",
   "pd.titleRange": "Review of {start} to {end}",
@@ -1576,9 +1575,6 @@ export const en = {
   "hi.pay.notApproved": "Not approved yet",
   "hi.pay.toPay": "Approved, to pay",
   "error.payment_open": "This client already has a payment in progress. Approve it or delete it first.",
-  "rp.prevPeriod": "Previous pay period",
-  "rp.nextPeriod": "Next pay period",
-  "rp.oneDayHint": "For a single day, leave “To” empty or use the same date.",
 } as const;
 
 export type MessageKey = keyof typeof en;

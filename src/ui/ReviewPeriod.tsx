@@ -2,16 +2,16 @@ import { useState } from 'react';
 import { useNavigate, useRouteContext } from '@tanstack/react-router';
 import { useT } from '~/i18n';
 import { addDays, weekStart } from '~/domain/dates';
-import { periodFor } from '~/domain/periods';
 import { Button } from './Button';
 import { Icon } from './icons';
 import { useFormat } from './format';
 
-type Mode = 'week' | 'range' | 'period';
+type Mode = 'week' | 'range';
 
 /**
- * What to review (client request, Dec 9 2026), in one bar: the kind (a week, any dates, or the client's
- * pay period) and, right next to it, its dates. One day is a range with the same From and To (client decision). Week opens the weekly check; the others open the review by dates
+ * What to review (client request, Dec 9 2026), in one bar: the kind (a week or any dates) and, right
+ * next to it, its dates. The same two kinds for every client: no pay-period option (client, Dec 9 2026). One day is a range
+ * with the same From and To (client decision). Week opens the weekly check; dates open the review by dates
  * with one column per date. Paying is separate: Payroll pays the approved days of the dates the owner picks.
  */
 export function ReviewPeriod({ client, mode, from, to }: { client: string; mode: Mode; from: string; to?: string }) {
@@ -33,7 +33,6 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
     params: { weekId: weekStart(d) }, search: (opParam ? { op: opParam } : {}) as never,
   });
   const goDates = (a: string, b: string) => navigate({ to: '/reviews/pending', search: { from: a, to: b, client: op.code } as never });
-  const period = periodFor(op.cycleAnchor, op.payCycle, from);
   // The whole range, with the weekday, so it's clear which days are under review.
   const short = (d: string) => f.date(d, { weekday: 'short', month: 'short', day: 'numeric' });
 
@@ -48,7 +47,6 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
       <nav className="seg" aria-label={t('rp.label')}>
         <button type="button" aria-pressed={open === 'week'} onClick={() => (mode === 'week' ? setOpen('week') : void goWeek(from))}>{t('rp.week')}</button>
         <button type="button" aria-pressed={open === 'range'} onClick={() => setOpen('range')}>{t('rp.range')}</button>
-        {op.payCycle !== 'weekly' && <button type="button" aria-pressed={open === 'period'} onClick={() => void goDates(period.start, period.end)}>{t('rp.period')}</button>}
       </nav>
       {open === 'week' && mode === 'week' && (
         <div className="week-nav">
@@ -57,19 +55,11 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
           {step(t('hs.nextWeek'), false, () => void goWeek(addDays(from, 7)))}
         </div>
       )}
-      {open === 'period' && mode === 'period' && (
-        <div className="week-nav">
-          {step(t('rp.prevPeriod'), true, () => { const p = periodFor(op.cycleAnchor, op.payCycle, addDays(from, -1)); void goDates(p.start, p.end); })}
-          <span className="num">{short(from)} – {short(to ?? from)}</span>
-          {step(t('rp.nextPeriod'), false, () => { const p = periodFor(op.cycleAnchor, op.payCycle, addDays(to ?? from, 1)); void goDates(p.start, p.end); })}
-        </div>
-      )}
       {open === 'range' && (
         <form className="row period-range" onSubmit={(e) => { e.preventDefault(); if (rFrom) void goDates(rFrom, rTo && rTo >= rFrom ? rTo : rFrom); }}>
           <div className="field"><label htmlFor="rp-from">{t('pd.from')}</label><input id="rp-from" type="date" className="input" required value={rFrom} onChange={(e) => setRFrom(e.target.value)} /></div>
           <div className="field"><label htmlFor="rp-to">{t('pd.to')}</label><input id="rp-to" type="date" className="input" value={rTo} min={rFrom || undefined} onChange={(e) => setRTo(e.target.value)} /></div>
           <Button type="submit" variant="primary">{t('pd.applyRange')}</Button>
-          <span className="muted" style={{ fontSize: 13.5, paddingBottom: 10 }}>{t('rp.oneDayHint')}</span>
         </form>
       )}
     </div>

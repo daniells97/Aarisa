@@ -673,8 +673,7 @@ th.date-head > span + span, .date-head > span + span { font-size: 12px; font-wei
   .period-bar .period-range { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
   .period-bar .period-range .input { width: 100%; min-width: 0; }
   .period-bar .period-range .field { min-width: 0; }
-  .period-bar .period-range > .btn, .period-bar .period-range > span { grid-column: 1 / -1; }
-  .period-bar .period-range > span { padding-bottom: 0 !important; }
+  .period-bar .period-range > .btn { grid-column: 1 / -1; }
   .period-bar .seg button { flex: 1 1 0; min-height: 44px; }
 }
 .ok-mark { color: var(--ok, #1a7f45); font-weight: 700; }
