@@ -1,5 +1,10 @@
 import { copyPreviousList, expect, signInAs, test } from './fixtures';
 
+// On a phone each person is one line; tap it to see and change the details (Dec 9 2026).
+async function openLine(page: import('@playwright/test').Page, isMobile: boolean, name: string) {
+  if (isMobile) await page.getByRole('button', { name: `Show ${name}` }).click();
+}
+
 test("June 18 shows the sample list and the unknown name on 9000Z", async ({ page }) => {
   await signInAs(page, 'dispatcher', '/tforce/today?date=2026-06-18');
   await expect(page.getByRole('heading', { name: 'Daily operations' })).toBeVisible();
@@ -66,14 +71,16 @@ test('add a record (driver code, who drives it) as a new line in the list; it sa
   await expect(page.getByText(code, { exact: true }).locator('visible=true').first()).toBeVisible();
 });
 
-test('finance sees the list but cannot change it', async ({ page }) => {
+test('finance sees the list but cannot change it', async ({ page, isMobile }) => {
   await signInAs(page, 'finance', '/tforce/today?date=2026-06-18');
   await expect(page.getByText("You can see the list; operators and the admin change it.")).toBeVisible();
+  await openLine(page, isMobile, 'Robert Arteaga');
   await expect(page.getByRole('combobox', { name: /Person for 9000A on/ }).locator('visible=true')).toBeDisabled();
 });
 
-test("each person's notes and loans, and an extra job for them, open from the daily list", async ({ page }) => {
+test("each person's notes and loans, and an extra job for them, open from the daily list", async ({ page, isMobile }) => {
   await signInAs(page, 'dispatcher', '/tforce/today?date=2026-06-18');
+  await openLine(page, isMobile, 'Robert Arteaga');
   await page.getByRole('button', { name: 'Notes and loans of Robert Arteaga' }).locator('visible=true').first().click();
   await expect(page.getByRole('dialog', { name: 'Robert Arteaga: notes and loans' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -88,9 +95,12 @@ test('Hovership tab shows each person with a status, like T-Force', async ({ pag
   await expect(page.getByRole('link', { name: /^Log an extra job for/ })).toHaveCount(0);
 });
 
-test('a day already checked against the client report asks to confirm, with a box to tick, before any change', async ({ page }) => {
+test('a day already checked against the client report asks to confirm, with a box to tick, before any change', async ({ page, isMobile }) => {
   await signInAs(page, 'dispatcher', '/tforce/today?date=2026-06-16');
   await expect(page.getByText(/already checked against the T-Force report/)).toBeVisible();
+  // Opening a line only shows it: no question yet.
+  await openLine(page, isMobile, 'Robert Arteaga');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.locator('.today-list input:visible').first().click();
   const ask = page.getByRole('dialog', { name: /Change .*June 16\? It's already checked/ });
   await expect(ask).toBeVisible();

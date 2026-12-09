@@ -903,3 +903,21 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
   .sort-select select.input, .week-nav .input, .seg a, .icon-btn, .sort-chip-x { min-height: 44px; }
   .icon-btn, .sort-chip-x { min-width: 44px; }
 }
+
+/* Daily operations on a phone (Dec 9 2026): one line per person (name, code, routes) with the status next to it;
+   tap the line to edit. Lines that need someone are marked and open by themselves. */
+.compact-cards > li { gap: 0; padding: 0; }
+.compact-cards > li.open { background: var(--surface-hover, #f7f8fb); }
+.cc-head { display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 0; }
+.cc-head .status-btn { padding: 0 8px 0 10px; }
+.cc-head.cc-attention { box-shadow: inset 4px 0 0 var(--amber, #d99a00); }
+.cc-toggle { flex: 1; min-width: 0; min-height: 56px; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name chev' 'meta chev';
+  align-items: center; column-gap: 8px; row-gap: 2px; padding: 4px 0 4px 16px; border: 0; background: none; text-align: left; color: var(--ink); cursor: pointer; font: inherit; }
+.cc-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 6px; }
+.cc-name { grid-area: name; font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-meta { grid-area: meta; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink-3); font-size: 13.5px; }
+.cc-routes { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-missing { color: #8a5d00; font-weight: 600; }
+.cc-chev { grid-area: chev; color: var(--ink-3); transition: transform .15s; }
+.cc-toggle[aria-expanded='true'] .cc-chev { transform: rotate(180deg); }
+.cc-body { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 14px; }

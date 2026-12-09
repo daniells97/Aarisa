@@ -1876,6 +1876,9 @@ export const en = {
   "form.required": "Fill in this field.",
   "form.choose": "Choose an option.",
   "form.invalid": "Check this value.",
+  "td.cc.open": "Show {name}",
+  "td.cc.close": "Close {name}",
+  "td.cc.nobody": "Nobody assigned",
 } as const;
 
 export type MessageKey = keyof typeof en;

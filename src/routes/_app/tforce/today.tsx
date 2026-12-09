@@ -77,6 +77,8 @@ function TodayPage() {
   const dateLabel = f.date(day.date, { weekday: 'short', month: 'short', day: 'numeric' });
   // The new-record line: open when the list is empty, or after "+ Add record".
   const [adding, setAdding] = useState(false);
+  // Phone (Dec 9 2026): one line per person; tap it to edit. Lines that need someone open by themselves.
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   // Open after "+ Add record", or by itself when the day has nobody at all (no codes, nobody without code).
   // Only codes with something saved that day are on its list: a day nobody filled starts empty.
   const listed = day.rows.filter((r) => r.saved);
@@ -465,33 +467,58 @@ function TodayPage() {
                 </table>
               </div>
               <SortSelect sort={order.sort} choose={order.choose} labels={sortLabels} />
-              <ul className="route-cards phone-only">
+              <ul className="route-cards compact-cards phone-only">
                 {lines.map((line) => {
-                  if (line.kind === 'person') {
-                    const p = line.p;
+                  const person = line.kind === 'person' ? line.p : null;
+                  const r = line.kind === 'code' ? line.r : null;
+                  const key = person ? person.executionId : r!.routeId;
+                  const name = person ? person.name : r!.today.name;
+                  const routes = person ? person.sortCodes : r!.sortCodes;
+                  // Needs someone: no driver code, a code nobody drives, or still to confirm.
+                  const attention = !!person || (r != null && (emptyCode(r) || r.status === 'proposed' || r.status === 'waiting'));
+                  const isOpen = opened[key] ?? (attention && day.canEdit);
+                  const toggle = () => setOpened((o) => ({ ...o, [key]: !isOpen }));
+                  const head = (
+                    <div className={`cc-head${attention ? ' cc-attention' : ''}`}>
+                      <button type="button" className="cc-toggle" data-past-ok aria-expanded={isOpen} onClick={toggle}
+                        aria-label={t(isOpen ? 'td.cc.close' : 'td.cc.open', { name: name ?? r?.code ?? '' })}>
+                        <span className="cc-name">{name ?? <span className="muted">{t('td.cc.nobody')}</span>}</span>
+                        <span className="cc-meta">
+                          {person ? <span className="cc-missing">{t('td.status.noCode')}</span> : <RoutePlate code={r!.code} size="sm" needsDriver={r!.status === 'no_driver'} />}
+                          {routes.length > 0 && <span className="cc-routes">{routes.map((x) => x.code).join(', ')}</span>}
+                        </span>
+                        <Icon name="chevronDown" width={18} height={18} className="icon cc-chev" />
+                      </button>
+                      <span className="status-cell">{statusCell(line)}</span>
+                    </div>
+                  );
+                  if (person) {
+                    const p = person;
                     return (
-                      <li key={p.executionId}>
-                        <div className="row" style={{ justifyContent: 'space-between' }}><Pill tone="warn">{t('td.status.noCode')}</Pill><span className="status-cell">{statusCell(line)}{day.canEdit && <RowRemove label={t('td.removeFromDay', { name: p.name })} onClick={() => removeFromDay(p)} />}</span></div>
-                        {personSelect(p)}
-                        <div className="card-field"><span className="card-label">{t('td.codeDriver')}</span>{codePicker(line)}</div>
-                        <div className="card-field"><span className="card-label">{t('td.sortCode')}</span>{personRoutes(p)}</div>
-                        {personActions(p)}
+                      <li key={key} className={isOpen ? 'open' : undefined}>
+                        {head}
+                        {isOpen && <div className="cc-body">
+                          <div className="row" style={{ justifyContent: 'flex-end' }}>{day.canEdit && <RowRemove label={t('td.removeFromDay', { name: p.name })} onClick={() => removeFromDay(p)} />}</div>
+                          {personSelect(p)}
+                          <div className="card-field"><span className="card-label">{t('td.codeDriver')}</span>{codePicker(line)}</div>
+                          <div className="card-field"><span className="card-label">{t('td.sortCode')}</span>{personRoutes(p)}</div>
+                          {personActions(p)}
+                        </div>}
                       </li>
                     );
                   }
-                  const r = line.r;
-                  const st = statusOf(r);
+                  const rr = r!;
                   return (
-                    <li key={r.routeId}>
-                      <div className="row" style={{ justifyContent: emptyCode(r) ? 'space-between' : 'flex-end' }}>
-                        {emptyCode(r) && <RoutePlate code={r.code} size="lg" needsDriver={r.status === 'no_driver'} />}
-                        <span className="status-cell">{statusCell(line)}{removeX(r)}</span>
-                      </div>
-                      {select(r)}
-                      <span className="sub">{r.rawName && r.status === 'no_driver' ? `“${r.rawName}”` : aboutText(r)}</span>
-                      {!emptyCode(r) && <div className="card-field"><span className="card-label">{t('td.codeDriver')}</span>{codePicker(line)}</div>}
-                      <div className="card-field"><span className="card-label">{t('td.sortCode')}</span>{routesOf(r)}</div>
-                      {actions(r)}
+                    <li key={key} className={isOpen ? 'open' : undefined}>
+                      {head}
+                      {isOpen && <div className="cc-body">
+                        <div className="row" style={{ justifyContent: 'flex-end' }}>{removeX(rr)}</div>
+                        {select(rr)}
+                        <span className="sub">{rr.rawName && rr.status === 'no_driver' ? `“${rr.rawName}”` : aboutText(rr)}</span>
+                        {!emptyCode(rr) && <div className="card-field"><span className="card-label">{t('td.codeDriver')}</span>{codePicker(line)}</div>}
+                        <div className="card-field"><span className="card-label">{t('td.sortCode')}</span>{routesOf(rr)}</div>
+                        {actions(rr)}
+                      </div>}
                     </li>
                   );
                 })}

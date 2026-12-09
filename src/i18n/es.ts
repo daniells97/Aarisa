@@ -1878,4 +1878,7 @@ export const es: Record<MessageKey, string> = {
   "form.required": "Completa este campo.",
   "form.choose": "Elige una opción.",
   "form.invalid": "Revisa este valor.",
+  "td.cc.open": "Ver {name}",
+  "td.cc.close": "Cerrar {name}",
+  "td.cc.nobody": "Nadie asignado",
 };
