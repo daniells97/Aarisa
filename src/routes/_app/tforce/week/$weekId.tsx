@@ -8,6 +8,7 @@ import type { ImportOutcome } from '~/server/imports';
 import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
 import { Dialog } from '~/ui/Dialog';
 import { ReviewTabs } from '~/ui/ReviewTabs';
+import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 import { ExceptionList, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
 
@@ -93,6 +94,13 @@ function WeeklyCheck() {
           </div>
         } />
       <ReviewTabs start={week.week.start} version={week} />
+      <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
+      {week.olderOpen > 0 && (
+        <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={22} />
+          <span>{t(week.olderOpen === 1 ? 'wk.olderOpenOne' : 'wk.olderOpen', { count: week.olderOpen, client: week.operation.name })}{' '}
+            <Link to="/reviews/pending" search={{ to: addDays(week.week.start, -1), client: week.operation.code } as never}>{t('wk.olderOpenSee')}</Link></span>
+        </p>
+      )}
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('wk.upload')} />
       {error && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{error}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('wk.locked')}</p>}

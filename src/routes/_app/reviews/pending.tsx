@@ -4,7 +4,9 @@ import { Link, createFileRoute, useNavigate, useRouteContext } from '@tanstack/r
 import { useT } from '~/i18n';
 import { addDays, todayLA } from '~/domain/dates';
 import { getPending } from '~/server/tforce-fns';
-import { Button, PageHead, Panel, RoutePlate, buttonClass, useFormat } from '~/ui';
+import { PageHead, Panel, RoutePlate, buttonClass, useFormat } from '~/ui';
+import { ReviewPeriod } from '~/ui/ReviewPeriod';
+import { periodFor } from '~/domain/periods';
 import { Dialog } from '~/ui/Dialog';
 import { ExceptionList } from '~/ui/TforceExceptions';
 
@@ -15,19 +17,11 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
  * client or all. Each difference is resolved here; approving payroll stays per week / pay period.
  */
 export const Route = createFileRoute('/_app/reviews/pending')({
-  validateSearch: z.object({ from: isoDate.optional(), to: isoDate.optional(), client: z.string().regex(/^[a-z0-9_]{1,40}$/).optional() }),
-  loaderDeps: ({ search }) => search,
+  validateSearch: z.object({ from: isoDate.optional(), to: isoDate.optional(), client: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(), only: z.boolean().optional() }),
+  loaderDeps: ({ search }) => ({ from: search.from, to: search.to, client: search.client }),
   loader: ({ deps }) => getPending({ data: { from: deps.from, to: deps.to, operation: deps.client } }),
   component: Pending,
 });
-
-function monthRange(offset: number) {
-  const today = todayLA();
-  const first = `${today.slice(0, 7)}-01`;
-  const start = offset === 0 ? first : `${addDays(first, -1).slice(0, 7)}-01`;
-  const nextFirst = offset === 0 ? `${addDays(first, 32).slice(0, 7)}-01` : first;
-  return { from: start, to: addDays(nextFirst, -1) };
-}
 
 function Pending() {
   const t = useT();
@@ -36,18 +30,11 @@ function Pending() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { session } = useRouteContext({ from: '/_app' });
-  const [from, setFrom] = useState(search.from ?? '');
-  const [to, setTo] = useState(search.to ?? '');
-  const [oneDay, setOneDay] = useState(search.from && search.from === search.to ? search.from : '');
-  const yesterday = addDays(todayLA(), -1);
-  const go = (s: { from?: string; to?: string; client?: string }) => navigate({ search: s });
-  const thisMonth = monthRange(0), lastMonth = monthRange(-1);
-  const which = !search.from && !search.to ? 'all'
-    : search.from === thisMonth.from && search.to === thisMonth.to ? 'this'
-      : search.from === lastMonth.from && search.to === lastMonth.to ? 'last'
-        : search.from === yesterday && search.to === yesterday ? 'yesterday'
-          : search.from && search.from === search.to ? 'day' : 'range';
-  const pickDay = (d: string) => { setOneDay(d); setFrom(d); setTo(d); go({ from: d, to: d, client: search.client }); };
+  const go = (s: { from?: string; to?: string; client?: string; only?: boolean }) => navigate({ search: { ...s, only: s.only || undefined } });
+  const dated = !!(search.from && search.to);
+  const client = session.operations.find((o) => o.code === search.client) ?? session.operations[0];
+  const mode = !dated ? 'range' : search.from === search.to ? 'day'
+    : client && client.payCycle !== 'weekly' && (() => { const p = periodFor(client.cycleAnchor, client.payCycle, search.from!); return p.start === search.from && p.end === search.to; })() ? 'period' : 'range';
   const inRange = (d: string) => (!search.from || d >= search.from) && (!search.to || d <= search.to);
   const short = (d: string) => f.date(d, { month: 'short', day: 'numeric' });
 
@@ -56,14 +43,16 @@ function Pending() {
     return { ...l, open, count: open.filter((e) => !e.pairedWith || !open.some((x) => x.id === e.pairedWith)).length };
   }).filter((l) => l.open.length);
   const total = weeks.reduce((s, w) => s + w.count, 0) + data.reports.length;
+  const title = !dated ? t('pd.title')
+    : search.from === search.to ? t('pd.titleDay', { day: f.date(search.from!, { weekday: 'long', day: 'numeric', month: 'long' }) })
+      : t('pd.titleRange', { start: f.date(search.from!, { day: 'numeric', month: 'short' }), end: f.date(search.to!, { day: 'numeric', month: 'short', year: 'numeric' }) });
 
   return (
     <>
-      <PageHead title={t('pd.title')} lead={total ? t(total === 1 ? 'pd.leadOne' : 'pd.lead', { count: total }) : t('pd.leadNone')}
-        actions={<Link to="/reviews" className={buttonClass('secondary')}>{t('pd.backToWeeks')}</Link>} />
+      <PageHead title={title} lead={total ? t(total === 1 ? 'pd.leadOne' : 'pd.lead', { count: total }) : t('pd.leadNone')} />
       <Panel>
         <div className="panel-body stack" style={{ gap: 12 }}>
-          <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
+          <div className="row" style={{ alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
             <div className="field">
               <label htmlFor="pd-client">{t('pd.client')}</label>
               <select id="pd-client" className="input" value={search.client ?? ''} onChange={(e) => go({ ...search, client: e.target.value || undefined })}>
@@ -71,28 +60,16 @@ function Pending() {
                 {session.operations.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
               </select>
             </div>
-            <nav className="seg" aria-label={t('pd.period')}>
-              <button type="button" aria-pressed={which === 'all'} onClick={() => go({ client: search.client })}>{t('pd.all')}</button>
-              <button type="button" aria-pressed={which === 'yesterday'} onClick={() => pickDay(yesterday)}>{t('pd.yesterday')}</button>
-              <button type="button" aria-pressed={which === 'this'} onClick={() => go({ ...thisMonth, client: search.client })}>{t('pd.thisMonth')}</button>
-              <button type="button" aria-pressed={which === 'last'} onClick={() => go({ ...lastMonth, client: search.client })}>{t('pd.lastMonth')}</button>
-            </nav>
+            <label className="row" style={{ gap: 8, minHeight: 44 }}>
+              <input type="checkbox" checked={!!search.only || !dated} disabled={!dated} onChange={(e) => go({ ...search, only: e.target.checked })} />{t('pd.onlyPending')}
+            </label>
           </div>
-          <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
-            <div className="field"><label htmlFor="pd-day">{t('pd.oneDay')}</label><input id="pd-day" type="date" className="input" value={oneDay} onChange={(e) => { if (e.target.value) pickDay(e.target.value); else setOneDay(''); }} /></div>
-            {which === 'day' && search.from && <strong style={{ paddingBottom: 10 }}>{t('pd.showingDay', { day: f.date(search.from, { weekday: 'long', day: 'numeric', month: 'long' }) })}</strong>}
-          </div>
-          <form className="row" style={{ alignItems: 'flex-end', gap: 12 }} onSubmit={(e) => { e.preventDefault(); setOneDay(from && from === to ? from : ''); go({ from: from || undefined, to: to || undefined, client: search.client }); }}>
-            <div className="field"><label htmlFor="pd-from">{t('pd.from')}</label><input id="pd-from" type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-            <div className="field"><label htmlFor="pd-to">{t('pd.to')}</label><input id="pd-to" type="date" className="input" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
-            <Button type="submit" variant={which === 'range' ? 'primary' : 'secondary'}>{t('pd.applyRange')}</Button>
-          </form>
+          {client && <ReviewPeriod key={`${search.from}-${search.to}-${client.code}`} client={client.code} mode={mode} from={search.from ?? todayLA()} to={search.to} />}
         </div>
       </Panel>
 
-      {!(search.from && search.to) && <p className="notice notice-info" style={{ margin: 0 }}>{t('pd.hint')}</p>}
       {data.tooLong && <p className="notice" style={{ margin: 0 }}>{t('pd.tooLong')}</p>}
-      {data.ranges.map((r) => <RangeGrid key={r.code} range={r} from={search.from!} to={search.to!} />)}
+      {!search.only && data.ranges.map((r) => <RangeGrid key={r.code} range={r} from={search.from!} to={search.to!} />)}
 
       {total === 0 && <p className="notice notice-info" style={{ margin: 0 }}>{t('pd.none')}</p>}
 

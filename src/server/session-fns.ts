@@ -23,19 +23,19 @@ export interface SessionInfo {
   /** Client name per operation code, for screens. */
   clients: Record<string, string>;
   /** Active contracts, for the menu: each gets the screens its driver source needs. */
-  operations: { code: string; name: string; driverSource: 'report_code' | 'daily_list' }[];
+  operations: { code: string; name: string; driverSource: 'report_code' | 'daily_list'; payCycle: 'weekly' | 'biweekly'; cycleAnchor: string }[];
 }
 
 export const getSession = createServerFn({ method: 'GET' }).handler(async (): Promise<SessionInfo> => {
   const actor = await currentActor();
   const cookieLang = getCookie(LANG_COOKIE);
   const locale = actor?.locale ?? (isLocale(cookieLang) ? cookieLang : localeFromHeader(getRequestHeader('accept-language')));
-  const clientRows = actor ? await db().select({ code: operations.code, name: clients.displayName, opName: operations.name, driverSource: operations.driverSource, active: operations.active })
+  const clientRows = actor ? await db().select({ code: operations.code, name: clients.displayName, opName: operations.name, driverSource: operations.driverSource, active: operations.active, payCycle: operations.payCycle, cycleAnchor: operations.cycleAnchor })
     .from(operations).innerJoin(clients, eq(clients.id, operations.clientId)).orderBy(asc(operations.createdAt), asc(operations.code)) : [];
   return {
     user: actor ? { name: actor.name, role: actor.role } : null, locale, devLogin: devLoginEnabled(), whatsapp: whatsappEnabled(), staging: isStaging(),
     clients: Object.fromEntries(clientRows.map((c) => [c.code, c.name])),
-    operations: clientRows.filter((c) => c.active).map((c) => ({ code: c.code, name: c.opName, driverSource: c.driverSource })),
+    operations: clientRows.filter((c) => c.active).map((c) => ({ code: c.code, name: c.opName, driverSource: c.driverSource, payCycle: c.payCycle as 'weekly' | 'biweekly', cycleAnchor: c.cycleAnchor })),
   };
 });
 

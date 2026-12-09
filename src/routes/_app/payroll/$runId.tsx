@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { createFileRoute, useRouter } from '@tanstack/react-router';
+import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
-import { approve, getRun, markPaid, reopen } from '~/server/payroll-fns';
+import { approve, deleteSpecial, getRun, markPaid, reopen } from '~/server/payroll-fns';
 import { deductFromRun, getRunLoans, undoDeduction } from '~/server/ledger-fns';
 import { TextField, parseAmount } from '~/ui';
 import { Button, Dialog, Figures, Icon, PageHead, Panel, Pill, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
@@ -26,6 +26,7 @@ function RunPage() {
   const router = useRouter();
   const toast = useToast();
   const [approving, setApproving] = useState(false);
+  const navigate = useNavigate();
   const range = rangeText(run.period, t, f);
   // Pieces and the daily-list check for every client whose list names the driver (T-Force, METRICS…), not by name.
   const tforce = run.driverSource === 'daily_list';
@@ -60,6 +61,12 @@ function RunPage() {
                 <Icon name="download" width={18} height={18} />{t(frozen ? 'pay.export' : 'pay.exportDraft')}
               </a>
             )}
+            {run.canDelete && <Button onClick={async () => {
+              const res = await deleteSpecial({ data: { runId: run.runId } });
+              if (!res.ok) return toast(t(`error.${res.code}` as MessageKey));
+              toast(t('pay.special.deleted'));
+              await navigate({ to: '/payroll' });
+            }}>{t('pay.special.delete')}</Button>}
             {run.canReopen && <Button onClick={() => act(() => reopen({ data: { runId: run.runId } }), 'pay.reopened')}>{t('pay.reopen')}</Button>}
             {run.canMarkPaid && <Button onClick={() => act(() => markPaid({ data: { runId: run.runId } }), 'pay.markedPaid')}>{t('pay.markPaid')}</Button>}
             {!frozen && (
@@ -70,6 +77,11 @@ function RunPage() {
           </div>
         }
       />
+      {run.special && (
+        <p className="notice notice-info" style={{ margin: 0 }}>
+          <strong>{run.special.forOne ? t('pay.special.forOne', { name: run.special.payeeName ?? '' }) : t('pay.special.label')}</strong>{' · '}{run.special.reason}. {t('pay.special.note')}
+        </p>
+      )}
       {frozen && (
         <p className="notice notice-info" style={{ margin: 0 }}>
           {t('pay.lockedNote')} {run.canReopen && run.reopenableUntil && t('pay.reopenUntil', { when: f.dateTime(run.reopenableUntil) })}

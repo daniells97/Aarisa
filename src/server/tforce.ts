@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { executionView, exceptions, operations, reportImports, routes, settlementLines, workView } from '~/db/schema';
 import { addDays, weekStart } from '~/domain/dates';
@@ -281,6 +281,9 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
     showMoney: money, // what a driver is paid beyond the report is the owner's call
     importState: imports[0] ? { status: imports[0].status, fileName: imports[0].fileName, receivedAt: imports[0].receivedAt?.toISOString() ?? null, channel: imports[0].channel, problems: (imports[0].problems ?? {}) as ImportProblems } : null,
     lastImportAt: lastImport?.receivedAt?.toISOString() ?? null,
+    // Differences left open in earlier weeks (the screen points to them).
+    olderOpen: (await tx.select({ n: sql<number>`count(*)::int` }).from(exceptions)
+      .where(and(eq(exceptions.operationId, op.id), eq(exceptions.status, 'open'), lt(exceptions.date, start))))[0]?.n ?? 0,
     summary: {
       pieces: report.reduce((s, r) => s + r.pieces, 0),
       routes: new Set(report.map((r) => r.route)).size,

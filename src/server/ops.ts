@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte, gte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { operations, payPeriods, payrollRuns, rates, reportImports, serviceTiers, serviceTypes } from '~/db/schema';
 import { periodFor, type PayCycle } from '~/domain/periods';
@@ -60,8 +60,15 @@ export async function tierIdsByCode(tx: Tx, serviceTypeId: string) {
 export async function lockedPeriodStarts(tx: Tx, operationId: string, from: string, to: string) {
   const rows = await tx.select({ start: payPeriods.startDate, status: payrollRuns.status })
     .from(payPeriods).innerJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id))
-    .where(and(eq(payPeriods.operationId, operationId), lte(payPeriods.startDate, to), gte(payPeriods.endDate, from)));
+    .where(and(eq(payPeriods.operationId, operationId), lte(payPeriods.startDate, to), gte(payPeriods.endDate, from), isNull(payPeriods.payeeId)));
   return new Set(rows.filter((r) => r.status === 'approved' || r.status === 'paid').map((r) => r.start));
+}
+
+/** Whether `date` is inside an approved special pay period for everyone (two weeks together, one day…). */
+export async function inLockedSpecial(tx: Tx, operationId: string, date: string) {
+  const [row] = await tx.select({ id: payPeriods.id }).from(payPeriods).innerJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id))
+    .where(and(eq(payPeriods.operationId, operationId), eq(payPeriods.kind, 'special'), isNull(payPeriods.payeeId), lte(payPeriods.startDate, date), gte(payPeriods.endDate, date), inArray(payrollRuns.status, ['approved', 'paid']))).limit(1);
+  return !!row;
 }
 
 export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: string; payCycle: PayCycle; active?: boolean; endDate?: string | null }, date: string) {
@@ -69,7 +76,7 @@ export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: str
   if (op.active === false && (!op.endDate || date > op.endDate)) throw new RuleError('contract_closed');
   const p = periodFor(op.cycleAnchor, op.payCycle, date);
   const locked = await lockedPeriodStarts(tx, op.id, p.start, p.end);
-  if (locked.has(p.start)) throw new RuleError('period_locked');
+  if (locked.has(p.start) || (await inLockedSpecial(tx, op.id, date))) throw new RuleError('period_locked');
 }
 
 /**
@@ -81,6 +88,6 @@ export async function dayPayrollState(tx: Tx, op: { id: string; cycleAnchor: str
   const [imp] = await tx.select({ id: reportImports.id }).from(reportImports)
     .where(and(eq(reportImports.operationId, op.id), lte(reportImports.periodStart, date), gte(reportImports.periodEnd, date), inArray(reportImports.status, ['done', 'partial']))).limit(1);
   const [run] = await tx.select({ status: payrollRuns.status }).from(payPeriods).innerJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id))
-    .where(and(eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
+    .where(and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
   return { crossed: !!imp, run: run ? { status: run.status, start: p.start, end: p.end } : null };
 }

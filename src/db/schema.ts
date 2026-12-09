@@ -636,7 +636,13 @@ export const payPeriods = core.table('pay_periods', {
   operationId: uuid('operation_id').notNull().references(() => operations.id),
   startDate: date('start_date').notNull(),
   endDate: date('end_date').notNull(),
-}, (t) => [uniqueIndex('period_op_start').on(t.operationId, t.startDate)]);
+  // 'regular' follows the contract's pay cycle; 'special' is any dates the owner chose (two weeks together,
+  // one day), for everyone or for one person (payeeId: a final settlement). Its days leave the regular runs.
+  kind: text('period_kind').notNull().default('regular'),
+  payeeId: uuid('payee_id').references(() => payees.id),
+  reason: text('reason'),
+  createdBy: uuid('created_by_user_id').references(() => users.id),
+}, (t) => [uniqueIndex('period_op_start').on(t.operationId, t.startDate).where(sql`period_kind = 'regular'`)]);
 
 export const payrollRuns = core.table('payroll_runs', {
   id: id('payroll_run_id'),

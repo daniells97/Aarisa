@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { adjustmentTypes, driverLoans, driverNotes, payAdjustments, payPeriods, users } from '~/db/schema';
+import { adjustmentTypes, driverLoans, driverNotes, drivers, payAdjustments, payPeriods, payrollRuns, users } from '~/db/schema';
 import { can } from '~/domain/permissions';
 import { periodFor } from '~/domain/periods';
 import { ForbiddenError, assertCan, canRecordLoans, type Actor } from './actor';
@@ -28,11 +28,11 @@ async function deductionType(tx: Tx) {
 async function loansOf(tx: Tx, driverIds?: string[]) {
   if (driverIds && !driverIds.length) return [];
   const loans = await tx.select().from(driverLoans).where(driverIds ? inArray(driverLoans.driverId, driverIds) : undefined).orderBy(desc(driverLoans.givenOn), desc(driverLoans.createdAt));
-  const repaid = loans.length ? await tx.select({ adj: payAdjustments, start: payPeriods.startDate, operationId: payPeriods.operationId })
+  const repaid = loans.length ? await tx.select({ adj: payAdjustments, start: payPeriods.startDate, operationId: payPeriods.operationId, periodId: payPeriods.id })
     .from(payAdjustments).leftJoin(payPeriods, eq(payPeriods.id, payAdjustments.payPeriodId))
     .where(inArray(payAdjustments.loanId, loans.map((l) => l.id))).orderBy(asc(payAdjustments.createdAt)) : [];
   return loans.map((l) => {
-    const back = repaid.filter((r) => r.adj.loanId === l.id).map((r) => ({ id: r.adj.id, amountCents: -Number(r.adj.amountCents), periodStart: r.start, operationId: r.operationId, at: r.adj.createdAt.toISOString() }));
+    const back = repaid.filter((r) => r.adj.loanId === l.id).map((r) => ({ id: r.adj.id, amountCents: -Number(r.adj.amountCents), periodStart: r.start, operationId: r.operationId, periodId: r.periodId, at: r.adj.createdAt.toISOString() }));
     const amount = Number(l.amountCents);
     return { id: l.id, driverId: l.driverId, kind: l.kind as LoanKind, amountCents: amount, givenOn: l.givenOn, note: l.note, repayments: back, balanceCents: amount - back.reduce((s, b) => s + b.amountCents, 0) };
   });
@@ -94,13 +94,21 @@ export async function addLoan(tx: Tx, actor: Actor, input: { driverId: string; k
 }
 
 async function periodOfRun(tx: Tx, runId: string) {
-  const { operation, start } = parseRunId(runId);
+  const { operation, start, specialId } = parseRunId(runId);
   const op = await getOperation(tx, operation);
+  if (specialId) {
+    // A special run (two weeks together, one person's settlement…) takes deductions too, until it's approved.
+    const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.id, specialId), eq(payPeriods.operationId, op.id), eq(payPeriods.kind, 'special')));
+    if (!row) throw new RuleError('not_found');
+    const [run] = await tx.select({ status: payrollRuns.status }).from(payrollRuns).where(eq(payrollRuns.payPeriodId, row.id));
+    if (run && (run.status === 'approved' || run.status === 'paid')) throw new RuleError('period_locked');
+    return row;
+  }
   const p = periodFor(op.cycleAnchor, op.payCycle, start);
   if (p.start !== start) throw new RuleError('not_found');
   await assertNotLocked(tx, op, start); // an approved payroll is locked (rule 3)
   await tx.insert(payPeriods).values({ operationId: op.id, startDate: p.start, endDate: p.end }).onConflictDoNothing();
-  const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
+  const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
   return row!;
 }
 
@@ -135,16 +143,21 @@ export async function removeDeduction(tx: Tx, actor: Actor, input: { adjustmentI
 /** Loans for a payroll: everyone who still owes, and what was already taken back in this run's period. */
 export async function loansForRun(tx: Tx, actor: Actor, runId: string, today: string) {
   assertCan(actor, 'payroll.view');
-  const { operation, start } = parseRunId(runId);
+  const { operation, start, specialId } = parseRunId(runId);
   const op = await getOperation(tx, operation);
-  const [period] = await tx.select().from(payPeriods).where(and(eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, start)));
-  const loans = (await loansOf(tx)).filter((l) => l.balanceCents > 0 || l.repayments.some((r) => period && r.periodStart === start && r.operationId === op.id));
+  const [period] = await tx.select().from(payPeriods).where(specialId
+    ? and(eq(payPeriods.id, specialId), eq(payPeriods.operationId, op.id))
+    : and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, start)));
+  const inThis = (r: { periodId: string | null }) => !!period && r.periodId === period.id;
+  // A person's settlement only shows that person's loans.
+  const forPayee = period?.payeeId ? (await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.payeeId, period.payeeId))).map((d) => d.id) : null;
+  const loans = (await loansOf(tx)).filter((l) => (!forPayee || forPayee.includes(l.driverId)) && (l.balanceCents > 0 || l.repayments.some(inThis)));
   const people = new Map((await driverProfiles(tx, today, [...new Set(loans.map((l) => l.driverId))])).map((p) => [p.id, p.fullName]));
   return {
     canDeduct: can(actor.role, 'payroll.approve'),
     loans: loans.map((l) => ({
       ...l, name: people.get(l.driverId) ?? '',
-      thisRun: l.repayments.filter((r) => r.periodStart === start && r.operationId === op.id),
+      thisRun: l.repayments.filter(inThis),
     })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

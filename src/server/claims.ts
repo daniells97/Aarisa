@@ -105,7 +105,7 @@ async function openPayPeriod(tx: Tx, op: Operation, from: string) {
     p = periodFor(op.cycleAnchor, op.payCycle, addDays(p.end, 1));
   }
   await tx.insert(payPeriods).values({ operationId: op.id, startDate: p.start, endDate: p.end }).onConflictDoNothing();
-  const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
+  const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
   return row!;
 }
 
@@ -162,7 +162,7 @@ export async function respondToClaim(tx: Tx, actor: Actor, lineId: string, input
 
 /** Corrections paid in a later period than their work (an accepted claim), per payee, for one period. */
 export async function lateCorrections(tx: Tx, operationId: string, periodStart: string) {
-  const [period] = await tx.select().from(payPeriods).where(and(eq(payPeriods.operationId, operationId), eq(payPeriods.startDate, periodStart)));
+  const [period] = await tx.select().from(payPeriods).where(and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, operationId), eq(payPeriods.startDate, periodStart)));
   if (!period) return [];
   return tx.select().from(payAdjustments).where(and(eq(payAdjustments.payPeriodId, period.id), eq(payAdjustments.status, 'confirmed')));
 }
