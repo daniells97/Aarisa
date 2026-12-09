@@ -19,7 +19,13 @@ type Setup = Awaited<ReturnType<typeof getSetup>>;
 type Tab = 'rates' | 'drivers' | 'routes' | 'services' | 'clients';
 
 export const Route = createFileRoute('/_app/settings/rates')({
-  validateSearch: z.object({ tab: z.enum(['drivers', 'routes', 'rates', 'services', 'clients']).optional() }),
+  validateSearch: z.object({
+    tab: z.enum(['drivers', 'routes', 'rates', 'services', 'clients']).optional(),
+    // Opened from a missing rate (Payroll, Dec 9 2026): that service and tier, from the first day that needs it,
+    // and the page to go back to after saving.
+    fix: z.string().uuid().optional(), tier: z.string().uuid().optional(),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), back: z.string().regex(/^\/[a-z]/).max(500).optional(),
+  }),
   loader: async () => ({ setup: await getSetup(), routes: await getSortCodesSetup() }),
   component: SetupPage,
 });
@@ -27,7 +33,8 @@ export const Route = createFileRoute('/_app/settings/rates')({
 function SetupPage() {
   const t = useT();
   const { setup: data, routes } = Route.useLoaderData();
-  const tab: Tab = Route.useSearch().tab ?? 'drivers'; // the most used tab first (client request, Nov 30 2026)
+  const search = Route.useSearch();
+  const tab: Tab = search.tab ?? 'drivers'; // the most used tab first (client request, Nov 30 2026)
   return (
     <>
       <PageHead title={t('setup.title')} lead={t('setup.lead')} />
@@ -36,7 +43,7 @@ function SetupPage() {
           <Link key={k} to="/settings/rates" search={{ tab: k }} aria-current={tab === k ? 'page' : undefined}>{t(`setup.tab.${k}`)}</Link>
         ))}
       </nav>
-      {tab === 'rates' && <RatesTab data={data} />}
+      {tab === 'rates' && <RatesTab data={data} fix={search.fix ? { serviceTypeId: search.fix, tierId: search.tier ?? null, from: search.from, back: search.back } : undefined} />}
       {tab === 'drivers' && <DriversTab data={data} />}
       {tab === 'routes' && <SortCodesTab data={routes} />}
       {tab === 'services' && <ServicesTab data={data} />}
@@ -63,15 +70,21 @@ function rateKeys(services: Service[], operations: Setup['operations']) {
     });
 }
 
-interface RateDraft { serviceTypeId?: string; tierId?: string | null; current?: RateRow }
+interface RateDraft { serviceTypeId?: string; tierId?: string | null; current?: RateRow; start?: string; back?: string; missingFrom?: string }
 
-function RatesTab({ data }: { data: Setup }) {
+function RatesTab({ data, fix }: { data: Setup; fix?: { serviceTypeId: string; tierId: string | null; from?: string; back?: string } }) {
   const t = useT();
   const f = useFormat();
   const locale = useLocale();
   const [history, setHistory] = useState(false);
-  const [editing, setEditing] = useState<RateDraft | null>(null);
   const today = todayLA();
+  // From a missing rate: its window opens at once, starting on the first day that needs it.
+  const [editing, setEditing] = useState<RateDraft | null>(() => {
+    if (!fix || !data.canEdit) return null;
+    const svc = data.services.find((x) => x.id === fix.serviceTypeId);
+    const current = svc ? data.rates.find((r) => r.serviceCode === svc.code && r.operation === svc.operation && r.tierId === fix.tierId && r.current) : undefined;
+    return { serviceTypeId: fix.serviceTypeId, tierId: fix.tierId, current, start: fix.from, back: fix.back, missingFrom: fix.from };
+  });
   const opName = (code: string) => data.operations.find((o) => o.code === code)?.name ?? code;
   const label = (x: Service, tier: Tier) => (tier ? `${serviceLabel(x, locale)} · ${tier.name}` : serviceLabel(x, locale));
 
@@ -195,7 +208,7 @@ function RateDialog({ data, draft, onClose }: { data: Setup; draft: RateDraft; o
   const [reason, setReason] = useState('');
   const [client, setClient] = useState(centsToInput(draft.current?.clientRateCents));
   const [driver, setDriver] = useState(centsToInput(draft.current?.driverRateCents));
-  const [start, setStart] = useState(todayLA());
+  const [start, setStart] = useState(draft.start ?? todayLA());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const service = data.services.find((x) => x.id === serviceTypeId);
@@ -210,7 +223,8 @@ function RateDialog({ data, draft, onClose }: { data: Setup; draft: RateDraft; o
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (clientCents === undefined || driverCents === undefined) return setError(t('error.invalid_amount'));
-    if (draft.current && start <= draft.current.effectiveFrom) return setError(t('error.start_after_current', { date: f.date(draft.current.effectiveFrom) }));
+    // Filling days before the current rate (a missing rate) is allowed; a change starts after it.
+    if (draft.current && !draft.missingFrom && start <= draft.current.effectiveFrom) return setError(t('error.start_after_current', { date: f.date(draft.current.effectiveFrom) }));
     setBusy(true);
     try {
       const res = await createRate({ data: {
@@ -219,6 +233,7 @@ function RateDialog({ data, draft, onClose }: { data: Setup; draft: RateDraft; o
       } });
       if (!res.ok) return setError(t(`error.${res.code}` as MessageKey));
       toast(t('rates.saved', { date: f.date(start) }));
+      if (draft.back) { router.history.push(draft.back); return; }
       await router.invalidate();
       onClose();
     } catch {
@@ -229,9 +244,10 @@ function RateDialog({ data, draft, onClose }: { data: Setup; draft: RateDraft; o
   };
 
   return (
-    <Dialog open onClose={onClose} title={draft.current ? t('rates.changeTitle', { name }) : t('rates.dialogTitle')}>
+    <Dialog open onClose={onClose} title={draft.missingFrom ? t('rates.missingTitle', { name }) : draft.current ? t('rates.changeTitle', { name }) : t('rates.dialogTitle')}>
       <form onSubmit={submit} className="stack">
-        {draft.current && <p className="notice notice-info" style={{ margin: 0 }}>{t('rates.changeHint', { date: f.date(draft.current.effectiveFrom) })}</p>}
+        {draft.missingFrom && <p className="notice" role="note" style={{ margin: 0 }}>{t('rates.missingHint', { date: f.date(draft.missingFrom) })}</p>}
+        {draft.current && !draft.missingFrom && <p className="notice notice-info" style={{ margin: 0 }}>{t('rates.changeHint', { date: f.date(draft.current.effectiveFrom) })}</p>}
         {!fixed && (
           <SelectField label={t('rates.service')} value={serviceTypeId} onChange={(e) => setService(e.target.value)}>
             {choices.map((x) => <option key={x.id} value={x.id}>{data.operations.find((o) => o.code === x.operation)?.name} · {serviceLabel(x, locale)}</option>)}
@@ -255,7 +271,7 @@ function RateDialog({ data, draft, onClose }: { data: Setup; draft: RateDraft; o
         <TextField label={t('rates.reason')} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} hint={t('rates.reasonHint')} />
         <FormError>{error}</FormError>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button onClick={() => (draft.back ? router.history.push(draft.back) : onClose())}>{t(draft.back ? 'rates.backToPayroll' : 'common.cancel')}</Button>
           <Button type="submit" variant="primary" disabled={busy}>{t('rates.save')}</Button>
         </div>
       </form>

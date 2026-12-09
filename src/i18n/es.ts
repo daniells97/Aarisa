@@ -1852,4 +1852,9 @@ export const es: Record<MessageKey, string> = {
   "px.toApprove": "Por aprobar",
   "px.fileName": "nomina",
   "px.all": "todos",
+  "rates.missingTitle": "Agregar tarifa: {name}",
+  "rates.missingHint": "Hay días sin esta tarifa desde el {date}. Déjala empezar ese día para que se paguen.",
+  "rates.backToPayroll": "Volver sin guardar",
+  "pa.rateMissing": "Falta la tarifa de {service} desde el {date} ({count} registros)",
+  "pa.addRate": "Agregar esta tarifa",
 };

@@ -11,7 +11,7 @@ import { WarningDiamond } from './WarningDiamond';
 import { serviceLabel } from './service-label';
 import { useFormat } from './format';
 import { useClientName } from './ClientNames';
-import { PaymentsPanel, PersonActions } from './PayrollActions';
+import { MissingRates, PaymentsPanel, PersonActions } from './PayrollActions';
 
 type Detail = Awaited<ReturnType<typeof getPayrollDetail>>;
 type Person = Detail['people'][number];
@@ -116,8 +116,11 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
             { label: t('pdt.f.repaid'), value: f.money(T.repaidCents ? -T.repaidCents : 0), note: T.owedCents ? t('pdt.f.owed', { amount: f.money(T.owedCents) }) : undefined },
           ]} />
           {T.missingRateDays > 0 && (
-            <p className="notice" role="note" style={{ margin: '0 20px 16px' }}><WarningDiamond size={18} />
-              <span>{t(T.missingRateDays === 1 ? 'pdt.missingOne' : 'pdt.missing', { count: T.missingRateDays })}</span></p>
+            <div className="notice pdt-missing" role="note" style={{ margin: '0 20px 16px' }}><WarningDiamond size={18} />
+              <div className="stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
+                <span>{t(T.missingRateDays === 1 ? 'pdt.missingOne' : 'pdt.missing', { count: T.missingRateDays })}</span>
+                <MissingRates data={data} />
+              </div></div>
           )}
         </Panel>
 

@@ -93,15 +93,16 @@ export async function workItems(tx: Tx, op: Operation, from: string, to: string,
     const bonus = adjustments.get(e.id) ?? 0;
     if (!work.length && !bonus) continue;
     let pay = 0, revenue = 0, missing = false;
+    const missingRates: { serviceTypeId: string; tierId: string | null }[] = [];
     for (const w of work) {
       const r = rateFor(ctx.rows, w.serviceTypeId, w.tierId, e.payeeId, w.date);
-      if (!r.ok) { missing = true; continue; }
+      if (!r.ok) { missing = true; missingRates.push({ serviceTypeId: w.serviceTypeId, tierId: w.tierId }); continue; }
       pay += w.pieces * r.driverCents;
       revenue += w.pieces * (r.clientCents ?? 0);
       snapshots.push({ record: w, values: { clientRateCents: r.clientCents, driverRateCents: r.driverCents, driverPayCents: w.pieces * r.driverCents, revenueCents: w.pieces * (r.clientCents ?? 0) } });
     }
     const c = counts(ctx, work.map((w) => ({ serviceTypeId: w.serviceTypeId, tierId: w.tierId, quantity: w.pieces })));
-    items.push({ ...payee, executionId: e.id, routeId: e.routeId, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, payCents: pay + bonus, revenueCents: revenue, missingRate: missing });
+    items.push({ ...payee, executionId: e.id, routeId: e.routeId, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, payCents: pay + bonus, revenueCents: revenue, missingRate: missing, ...(missing ? { missingRates } : {}) });
   }
   return { items, snapshots };
 }

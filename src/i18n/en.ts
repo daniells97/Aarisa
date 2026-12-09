@@ -1850,6 +1850,11 @@ export const en = {
   "px.toApprove": "To approve",
   "px.fileName": "payroll",
   "px.all": "all",
+  "rates.missingTitle": "Add rate: {name}",
+  "rates.missingHint": "Some days have no rate for this since {date}. Start it that day so they get paid.",
+  "rates.backToPayroll": "Go back without saving",
+  "pa.rateMissing": "No {service} rate since {date} ({count} records)",
+  "pa.addRate": "Add this rate",
 } as const;
 
 export type MessageKey = keyof typeof en;

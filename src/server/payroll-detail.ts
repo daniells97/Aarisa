@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { approvedDays, extraJobView, payPeriods, payrollRuns, routes, serviceTypes, users } from '~/db/schema';
+import { approvedDays, extraJobView, payPeriods, payrollRuns, routes, serviceTiers, serviceTypes, users } from '~/db/schema';
 import { can } from '~/domain/permissions';
 import { dayApprovalState } from './approvals';
 import { payeeKey } from '~/domain/payroll';
@@ -36,6 +36,8 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   const people = new Map<string, Person>();
   // Per client: the money of the days not paid yet, and days without a rate among them.
   const perClient = new Map<string, { unpaidCents: number; unpaidDays: Set<string>; missingRate: number; people: Set<string> }>();
+  // Rates missing, per client, service and tier: the first and last day that needs it (to open that rate).
+  const missing = new Map<string, { operation: string; serviceTypeId: string; tierId: string | null; first: string; last: string; days: number }>();
 
   for (const op of ops) {
     const { items } = await workItems(tx, op, input.from, input.to);
@@ -63,6 +65,12 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       const pc = perClient.get(op.code) ?? perClient.set(op.code, { unpaidCents: 0, unpaidDays: new Set(), missingRate: 0, people: new Set() }).get(op.code)!;
       pc.people.add(key);
       if (state !== 'paid') { pc.unpaidCents += i.payCents; pc.unpaidDays.add(i.date); if (i.missingRate) pc.missingRate++; }
+      for (const m of i.missingRates ?? []) {
+        const mk = `${op.code}|${m.serviceTypeId}|${m.tierId ?? ''}`;
+        const e = missing.get(mk) ?? { operation: op.code, serviceTypeId: m.serviceTypeId, tierId: m.tierId, first: i.date, last: i.date, days: 0 };
+        e.days++; if (i.date < e.first) e.first = i.date; if (i.date > e.last) e.last = i.date;
+        missing.set(mk, e);
+      }
       if (i.extraJob) {
         const j = i.extraJobId ? jobs.get(i.extraJobId) : undefined;
         p.extras.push({ date: i.date, client: op.code, service: j?.service ?? '', serviceEs: j?.serviceEs ?? null, order: j?.order ?? null, note: j?.note ?? null, payCents: i.payCents, state });
@@ -150,13 +158,21 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       })).sort((a, b) => a.start.localeCompare(b.start)),
     });
   }
+  const svcIds = [...new Set([...missing.values()].map((m) => m.serviceTypeId))];
+  const svcNames = new Map(svcIds.length ? (await tx.select({ id: serviceTypes.id, name: serviceTypes.name, nameEs: serviceTypes.nameEs }).from(serviceTypes).where(inArray(serviceTypes.id, svcIds))).map((x) => [x.id, x]) : []);
+  const tierIds = [...new Set([...missing.values()].map((m) => m.tierId).filter((x): x is string => !!x))];
+  const tierNames = new Map(tierIds.length ? (await tx.select({ id: serviceTiers.id, name: serviceTiers.name }).from(serviceTiers).where(inArray(serviceTiers.id, tierIds))).map((x) => [x.id, x.name]) : []);
+  const missingRates = [...missing.values()].map((m) => ({
+    ...m, service: svcNames.get(m.serviceTypeId)?.name ?? '', serviceEs: svcNames.get(m.serviceTypeId)?.nameEs ?? null, tier: m.tierId ? tierNames.get(m.tierId) ?? null : null,
+  })).sort((a, b) => a.operation.localeCompare(b.operation) || a.first.localeCompare(b.first));
+
   // Loan repayments already put on the payment being prepared, so the approve window starts from them.
   const openPeriods = new Set(payments.map((x) => x.open?.runId.split('-x')[1]).filter(Boolean));
   const onOpen = new Map(loans.map((l) => [l.id, l.repayments.filter((r) => r.periodId && openPeriods.has(r.periodId)).reduce((s, r) => s + r.amountCents, 0)]));
 
   return {
     from: input.from, to: input.to, operation: input.operation ?? null,
-    payments, owner,
+    payments, owner, missingRates,
     clientNames: Object.fromEntries(ops.map((o) => [o.code, o.name])) as Record<string, string>,
     deductedOnOpen: Object.fromEntries([...onOpen].filter(([, v]) => v > 0)),
     clients: ops.map((o) => o.code),

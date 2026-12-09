@@ -842,3 +842,8 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
   .pa-sum { grid-template-columns: minmax(0, 1fr); }
   .pa-person-do .btn, .pa-person-do > button { min-height: 44px; }
 }
+
+/* Each missing rate with its own button (Dec 9 2026). */
+.pa-rates { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; flex-basis: 100%; }
+.pa-rates li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pdt-missing { align-items: flex-start; }

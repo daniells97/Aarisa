@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useLocale, useT, type MessageKey } from '~/i18n';
 import type { getPayrollDetail } from '~/server/payroll-fns';
 import { approvePayment, editApprovedPayment, markPaid, saveDayBonus } from '~/server/payroll-fns';
@@ -69,7 +69,7 @@ export function PaymentsPanel({ data }: { data: Detail }) {
             : p.blockers.missingReport.length
               ? { text: t('pa.blockReport', { days: p.blockers.missingReport.slice(0, 3).map(short).join(', ') + (p.blockers.missingReport.length > 3 ? '…' : '') }), link: <Link className={buttonClass('secondary', 'sm')} to="/reviews/pending" search={{ from: data.from, to: data.to, client: p.operation } as never}>{t('pa.uploadReport')}</Link> }
               : p.missingRate
-                ? { text: t(p.missingRate === 1 ? 'pa.blockRateOne' : 'pa.blockRate', { count: p.missingRate }), link: <Link className={buttonClass('secondary', 'sm')} to="/settings/rates">{t('pa.addRates')}</Link> }
+                ? { text: t(p.missingRate === 1 ? 'pa.blockRateOne' : 'pa.blockRate', { count: p.missingRate }), link: null, rates: true }
                 : null;
           return (
             <li key={p.operation} className="pa-client">
@@ -85,7 +85,8 @@ export function PaymentsPanel({ data }: { data: Detail }) {
                 {p.unpaidDays > 0 && data.owner && !why && <Button variant="primary" onClick={() => setApproving(p)}>{t('pa.approve')}</Button>}
               </div>
               {p.unpaidDays > 0 && why && (
-                <div className="pa-why"><WarningDiamond size={16} /><span>{why.text}</span>{why.link}</div>
+                <div className="pa-why"><WarningDiamond size={16} /><span>{why.text}</span>{why.link}
+                  {'rates' in why && <MissingRates data={data} operation={p.operation} />}</div>
               )}
               {p.done.map((d) => (
                 <div key={d.runId} className="pa-done">
@@ -360,5 +361,35 @@ function LoanDialog({ p, data, onClose }: { p: Person; data: Detail; onClose: ()
       </div>
       <FormError>{error}</FormError>
     </Dialog>
+  );
+}
+
+/**
+ * Each rate missing for the dates on screen (client request, Dec 9 2026): which service, since when, and a
+ * button that opens that rate in Setup with the date already in; saving comes back here.
+ */
+export function MissingRates({ data, operation }: { data: Detail; operation?: string }) {
+  const t = useT();
+  const f = useFormat();
+  const locale = useLocale();
+  const clientName = useClientName();
+  const here = useRouterState({ select: (s) => s.location.href });
+  const list = data.missingRates.filter((m) => !operation || m.operation === operation);
+  if (!list.length) return null;
+  return (
+    <ul className="pa-rates">
+      {list.map((m) => (
+        <li key={`${m.operation}|${m.serviceTypeId}|${m.tierId ?? ''}`}>
+          <span>{t('pa.rateMissing', {
+            service: `${serviceLabel({ name: m.service, nameEs: m.serviceEs }, locale)}${m.tier ? ` · ${m.tier}` : ''}${operation ? '' : ` (${clientName(m.operation)})`}`,
+            date: f.date(m.first, { day: 'numeric', month: 'short' }), count: f.number(m.days),
+          })}</span>
+          {data.owner && (
+            <Link className={buttonClass('secondary', 'sm')} to="/settings/rates"
+              search={{ tab: 'rates', fix: m.serviceTypeId, ...(m.tierId ? { tier: m.tierId } : {}), from: m.first, back: here } as never}>{t('pa.addRate')}</Link>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

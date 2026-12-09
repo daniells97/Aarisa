@@ -24,6 +24,8 @@ export interface RunItem extends Payee {
   executionId?: string;
   routeId?: string | null;
   extraJobId?: string | null;
+  /** The service (and tier) that had no rate on that day, so the screen can open that rate. */
+  missingRates?: { serviceTypeId: string; tierId: string | null }[];
 }
 
 export interface PayrollLine extends Payee {
