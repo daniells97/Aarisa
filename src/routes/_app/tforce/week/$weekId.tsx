@@ -83,11 +83,6 @@ function WeeklyCheck() {
       <PageHead title={t('wk.title')} lead={hasReport ? t('wk.lead', { range, client: week.operation.name }) : t('wk.leadWaiting', { range, client: week.operation.name })}
         actions={
           <div className="row" style={{ alignItems: 'flex-start' }}>
-            <div className="week-nav">
-              <Link to="/tforce/week/$weekId" params={{ weekId: addDays(week.week.start, -7) }} search={{ op: Route.useSearch().op }} aria-label={t('hs.prevWeek')}><Icon name="chevronLeft" width={18} height={18} /></Link>
-              <span className="num">{f.date(week.week.start, { month: 'short', day: 'numeric' })}</span>
-              <Link to="/tforce/week/$weekId" params={{ weekId: addDays(week.week.start, 7) }} search={{ op: Route.useSearch().op }} aria-label={t('hs.nextWeek')}><Icon name="chevronRight" width={18} height={18} /></Link>
-            </div>
             {upload()}
           </div>
         } />

@@ -926,7 +926,6 @@ export const en = {
   "error.day_approved": "That day is approved. Take the approval back (Reports and review) to change it.",
   "error.open_exceptions": "There are open differences in those dates.",
   "error.missing_report": "The client's report is missing for some of those dates.",
-  "rp.oneDayHint": "For a single day, leave “To” empty or use the same date.",
   "wk.ex.no_driver": "{day}, no driver",
   "wk.ex.no_driver.body": "{pieces} pieces were delivered and nobody is on the daily list.",
   "wk.ex.low_pieces": "{day}, {pieces} pieces",
@@ -1577,6 +1576,10 @@ export const en = {
   "hi.pay.notApproved": "Not approved yet",
   "hi.pay.toPay": "Approved, to pay",
   "error.payment_open": "This client already has a payment in progress. Approve it or delete it first.",
+  "rp.prevDay": "Previous day",
+  "rp.nextDay": "Next day",
+  "rp.prevPeriod": "Previous pay period",
+  "rp.nextPeriod": "Next pay period",
 } as const;
 
 export type MessageKey = keyof typeof en;

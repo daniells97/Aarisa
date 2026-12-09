@@ -35,6 +35,7 @@ function Pending() {
   const dated = !!(search.from && search.to);
   const client = session.operations.find((o) => o.code === search.client) ?? session.operations[0];
   const mode = !dated ? 'range'
+    : search.from === search.to ? 'day'
     : client && client.payCycle !== 'weekly' && (() => { const p = periodFor(client.cycleAnchor, client.payCycle, search.from!); return p.start === search.from && p.end === search.to; })() ? 'period' : 'range';
   const inRange = (d: string) => (!search.from || d >= search.from) && (!search.to || d <= search.to);
   const short = (d: string) => f.date(d, { month: 'short', day: 'numeric' });

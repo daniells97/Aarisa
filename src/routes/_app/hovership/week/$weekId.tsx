@@ -86,7 +86,6 @@ function HovershipWeek() {
         lead={t('hs.lead', { range, which, period: f.date(week.period.start, { month: 'long', day: 'numeric' }) })}
         actions={
           <div className="row">
-            <WeekNav start={week.week.start} />
             {uploadButton()}
             <Link to="/payroll" className={buttonClass('primary')}>{t('hs.toPayroll')}</Link>
           </div>
@@ -179,18 +178,6 @@ function StemClassify({ id, zones }: { id: string; zones: Week['zones'] }) {
       <Button type="submit" variant="primary" disabled={busy}>{t('stem.save')}</Button>
       {error && <p className="notice" role="alert" style={{ margin: 0 }}><WarningDiamond size={20} />{error}</p>}
     </form>
-  );
-}
-
-function WeekNav({ start }: { start: string }) {
-  const t = useT();
-  const f = useFormat();
-  return (
-    <div className="week-nav">
-      <Link to="/hovership/week/$weekId" params={{ weekId: addDays(start, -7) }} search={{ op: Route.useSearch().op }} aria-label={t('hs.prevWeek')}><Icon name="chevronLeft" width={18} height={18} /></Link>
-      <span className="num">{f.date(start, { month: 'short', day: 'numeric' })}</span>
-      <Link to="/hovership/week/$weekId" params={{ weekId: addDays(start, 7) }} search={{ op: Route.useSearch().op }} aria-label={t('hs.nextWeek')}><Icon name="chevronRight" width={18} height={18} /></Link>
-    </div>
   );
 }
 
