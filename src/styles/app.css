@@ -689,7 +689,14 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .rr-line .input { text-align: right; }
 .rr-line .rr-report { grid-column: 2; text-align: right; font-size: 13.5px; }
 .rr-head { margin: 0; font: 600 17px var(--font-cond); color: var(--brand); }
-.rr-open { min-height: 32px; font-size: 13.5px; }
+.rr-open { min-height: 32px; font-size: 13.5px; color: var(--brand); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.rr-day-cell { padding-left: 44px !important; }
+.rr-day { display: flex; align-items: center; gap: 10px; }
+.rr-date { white-space: nowrap; }
+@media (max-width: 899px) {
+  .rr-day-cell { padding-left: 16px !important; }
+  .rr-day { flex-direction: column; align-items: flex-start; gap: 0; }
+}
 .rr-edits { list-style: none; margin: 0; padding: 0 20px 16px; display: grid; gap: 0; }
 .rr-edits > li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .rr-edits > li:first-child { border-top: 0; }

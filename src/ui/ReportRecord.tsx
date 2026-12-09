@@ -69,12 +69,12 @@ export function ReportRecord({ refTo, onChanged }: { refTo: Ref; onChanged?: () 
     <div className="stack report-record" style={{ gap: 12 }}>
       {rec.removed && (
         <p className="notice" role="note" style={{ margin: 0 }}>
-          <span>{t('rr.removedBy', { who: rec.removed.by, when: when(rec.removed.at) })} {t('rr.reason', { note: rec.removed.note })}</span>
+          <span>{t('rr.removedBy', { who: rec.removed.by, when: when(rec.removed.at) })} · {t('rr.reason', { note: rec.removed.note })}</span>
         </p>
       )}
       {!rec.removed && rec.corrected && (
         <p className="notice notice-info" role="note" style={{ margin: 0 }}>
-          <span>{t('rr.correctedBy', { who: rec.corrected.by, when: when(rec.corrected.at) })} {t('rr.reason', { note: rec.corrected.note })}</span>
+          <span>{t('rr.correctedBy', { who: rec.corrected.by, when: when(rec.corrected.at) })} · {t('rr.reason', { note: rec.corrected.note })}</span>
         </p>
       )}
 
@@ -151,7 +151,7 @@ export function RecordEdits({ operation, edits }: { operation: string; edits: Ed
   if (!edits.length) return null;
   const name = (e: Edit) => [e.route, e.payee].filter(Boolean).join(' · ');
   return (
-    <Panel title={t('rr.editsTitle')} aside={<span className="muted">{t('rr.editsCount', { count: edits.length })}</span>}>
+    <Panel title={t('rr.editsTitle')} aside={<span className="muted">{edits.length === 1 ? t('rr.editsCountOne') : t('rr.editsCount', { count: edits.length })}</span>}>
       <ul className="rr-edits">
         {edits.map((e) => (
           <li key={e.executionId}>
@@ -160,7 +160,7 @@ export function RecordEdits({ operation, edits }: { operation: string; edits: Ed
               <span>{e.kind === 'removed'
                 ? t('rr.lineRemoved', { n: f.number(e.reportPieces) })
                 : t('rr.lineCorrected', { from: f.number(e.reportPieces), to: f.number(e.pieces) })}</span>
-              <span className="muted" style={{ fontSize: 13.5 }}>{t('rr.lineBy', { who: e.by, when: f.dateTime(e.at) })} {t('rr.reason', { note: e.note })}</span>
+              <span className="muted" style={{ fontSize: 13.5 }}>{t('rr.lineBy', { who: e.by, when: f.dateTime(e.at) })} · {t('rr.reason', { note: e.note })}</span>
             </div>
             <Button size="sm" onClick={() => setOpen(e)}>{t('rr.open')}</Button>
           </li>

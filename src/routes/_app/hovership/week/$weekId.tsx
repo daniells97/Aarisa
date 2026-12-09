@@ -84,7 +84,7 @@ function HovershipWeek() {
   return (
     <>
       <PageHead
-        title={t('hs.title', { client: week.operation.name })}
+        title={t('nav.reviews')}
         lead={t('hs.lead', { range, which, period: f.date(week.period.start, { month: 'long', day: 'numeric' }) })}
         actions={
           <div className="row review-actions">
@@ -374,9 +374,9 @@ function DriversTable({ week }: { week: Week }) {
                   </tr>
                   {isOpen && d.days.map((day) => (
                     <tr key={day.date} className="day-row">
-                      <td style={{ paddingLeft: 44 }}>
-                        <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-                          <span>{f.date(day.date, { weekday: 'short', month: 'short', day: 'numeric' })}</span><EditMark kind={day.mark} />
+                      <td className="rr-day-cell">
+                        <span className="rr-day">
+                          <span className="rr-date">{f.date(day.date, { weekday: 'short', month: 'short', day: 'numeric' })}<EditMark kind={day.mark} /></span>
                           {(week.canCorrect || day.mark) && (
                             <button type="button" className="linklike rr-open" aria-label={t('rr.correctDayLabel', { name: d.name, day: f.date(day.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}
                               onClick={() => setEditing({ driverId: d.driverId, name: d.name, date: day.date })}>{week.canCorrect ? t('rr.correctDay') : t('rr.open')}</button>
