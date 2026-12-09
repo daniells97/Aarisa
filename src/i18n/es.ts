@@ -1687,4 +1687,5 @@ export const es: Record<MessageKey, string> = {
   "rep.replaced": "Se actualizaron {count} días con el archivo nuevo.",
   "rep.goneWarn": "Al actualizar, las {count} líneas que no vienen en este archivo quedan sin piezas (y la revisión las vuelve a marcar).",
   "rep.goneWarnOne": "Al actualizar, la línea que no viene en este archivo queda sin piezas (y la revisión la vuelve a marcar).",
+  "rr.openForm": "Corregir las piezas a mano",
 };

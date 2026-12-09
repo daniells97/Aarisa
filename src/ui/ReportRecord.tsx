@@ -174,3 +174,19 @@ export function RecordEdits({ operation, edits }: { operation: string; edits: Ed
     </Panel>
   );
 }
+
+/**
+ * Hand correction inside a cell's window. Next to an exception it stays closed behind a link, so solving the
+ * exception never looks like it needs a reason (client report, Dec 9 2026); on a plain cell it is open.
+ */
+export function CorrectionSection({ refTo, behindLink }: { refTo: Ref; behindLink: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(!behindLink);
+  if (!open) return <button type="button" className="linklike rr-open" onClick={() => setOpen(true)}>{t('rr.openForm')}</button>;
+  return (
+    <section className="stack" style={{ gap: 10 }} aria-label={t('rr.section')}>
+      {behindLink && <h3 className="rr-head">{t('rr.section')}</h3>}
+      <ReportRecord refTo={refTo} />
+    </section>
+  );
+}

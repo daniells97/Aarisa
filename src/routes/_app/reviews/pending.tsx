@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { Link, createFileRoute, useNavigate, useRouteContext } from '@tanstack/react-router';
 import { useT } from '~/i18n';
@@ -9,7 +9,7 @@ import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { ApproveDays } from '~/ui/ApproveDays';
 import { Dialog } from '~/ui/Dialog';
 import { ExceptionList } from '~/ui/TforceExceptions';
-import { EditMark, ReportRecord } from '~/ui/ReportRecord';
+import { CorrectionSection, EditMark } from '~/ui/ReportRecord';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -109,7 +109,7 @@ type WeekData = RangeData['weeks'][number];
 function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: string }) {
   const t = useT();
   const f = useFormat();
-  const [detail, setDetail] = useState<{ route: string; date: string; week: WeekData } | null>(null);
+  const [open, setDetail] = useState<{ route: string; date: string; week: WeekData; flagged: boolean } | null>(null);
   const dates: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
   const rows = new Map<string, { route: string; names: Set<string>; many: number; cells: Map<string, { n: number | null; flag: boolean; mark: 'corrected' | 'removed' | null; week: WeekData }> }>();
@@ -127,8 +127,11 @@ function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: st
   const list = [...rows.values()].filter((r) => [...r.cells.values()].some((c) => c.n != null || c.flag || c.mark)).sort((a, b) => a.route.localeCompare(b.route));
   const totalOf = (r: (typeof list)[number]) => [...r.cells.values()].reduce((s, c) => s + (c.n ?? 0), 0);
   const dayTotal = (d: string) => list.reduce((s, r) => s + (r.cells.get(d)?.n ?? 0), 0);
+  // The open cell reads its week from the latest data, so a solved exception leaves the window (Dec 9 2026).
+  const detail = open ? { ...open, week: rows.get(open.route)?.cells.get(open.date)?.week ?? open.week } : null;
   const here = detail ? detail.week.exceptions.filter((e) => e.status === 'open' && e.route === detail.route && e.date === detail.date) : [];
   const shown = detail ? here.flatMap((e) => (e.pairedWith ? detail.week.exceptions.filter((x) => x.id === e.pairedWith) : [e])) : [];
+  useEffect(() => { if (open?.flagged && shown.length === 0) setDetail(null); }, [open, shown.length]);
   const title = from === to
     ? t('pd.gridDay', { client: range.name, day: f.date(from, { weekday: 'long', day: 'numeric', month: 'long' }) })
     : t('pd.gridRange', { client: range.name, start: f.date(from, { day: 'numeric', month: 'short' }), end: f.date(to, { day: 'numeric', month: 'short' }) });
@@ -155,7 +158,7 @@ function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: st
                     return (
                       <td key={d} className={`cell${c?.n == null ? ' empty' : ''}${c?.flag ? ' flag' : ''}${c?.mark ? ' edited' : ''}`}>
                         {c && (c.flag || c.mark || (c.week.canCorrect && c.n != null))
-                          ? <button type="button" className={`cell-btn${c.flag ? '' : ' plain'}`} title={t(c.flag ? 'wk.cellHint' : 'wk.cellEditHint')} onClick={() => setDetail({ route: r.route, date: d, week: c.week })}>{c.n == null ? '–' : f.number(c.n)}<EditMark kind={c.mark} />{c.flag && <span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>}</button>
+                          ? <button type="button" className={`cell-btn${c.flag ? '' : ' plain'}`} title={t(c.flag ? 'wk.cellHint' : 'wk.cellEditHint')} onClick={() => setDetail({ route: r.route, date: d, week: c.week, flagged: c.flag })}>{c.n == null ? '–' : f.number(c.n)}<EditMark kind={c.mark} />{c.flag && <span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>}</button>
                           : c?.n == null ? '–' : f.number(c.n)}
                       </td>
                     );
@@ -176,10 +179,7 @@ function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: st
         <Dialog open onClose={() => setDetail(null)} title={t('wk.cellTitle', { route: detail.route, day: f.date(detail.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}>
           <div className="stack" style={{ gap: 16 }}>
             {shown.length > 0 && <ExceptionList items={shown} week={detail.week} />}
-            <section className="stack" style={{ gap: 10 }} aria-label={t('rr.section')}>
-              {shown.length > 0 && <h3 className="rr-head">{t('rr.section')}</h3>}
-              <ReportRecord refTo={{ operation: detail.week.operation.code, date: detail.date, route: detail.route }} />
-            </section>
+            <CorrectionSection key={`${detail.route}-${detail.date}`} behindLink={detail.flagged} refTo={{ operation: detail.week.operation.code, date: detail.date, route: detail.route }} />
           </div>
         </Dialog>
       )}

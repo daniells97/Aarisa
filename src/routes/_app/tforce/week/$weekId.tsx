@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { Link, createFileRoute, notFound, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
@@ -9,7 +9,7 @@ import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, Rou
 import { Dialog } from '~/ui/Dialog';
 import { ReviewTabs } from '~/ui/ReviewTabs';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
-import { EditMark, RecordEdits, ReportRecord } from '~/ui/ReportRecord';
+import { CorrectionSection, EditMark, RecordEdits } from '~/ui/ReportRecord';
 import { ApproveDays } from '~/ui/ApproveDays';
 import { RepeatDialog } from '~/ui/RepeatDialog';
 import type { RepeatPreview } from '~/server/imports';
@@ -177,10 +177,12 @@ function WeeklyCheck() {
 
 function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d: string | null) => void }) {
   // A highlighted number opens that difference with its solutions (client request, Dec 9 2026).
-  const [detail, setDetail] = useState<{ route: string; date: string } | null>(null);
+  const [detail, setDetail] = useState<{ route: string; date: string; flagged: boolean } | null>(null);
   const here = detail ? week.exceptions.filter((e) => e.status === 'open' && e.route === detail.route && e.date === detail.date) : [];
   // The reported code of a "wrong driver code" pair is shown through the card that holds both.
   const shown = here.flatMap((e) => (e.pairedWith ? week.exceptions.filter((x) => x.id === e.pairedWith) : [e]));
+  // The cell's last exception solved: its window closes (the change is saved; nothing else is asked).
+  useEffect(() => { if (detail?.flagged && shown.length === 0) setDetail(null); }, [detail, shown.length]);
   const t = useT();
   const f = useFormat();
   return (
@@ -211,7 +213,7 @@ function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d:
                     return (
                       <td key={i} className={`cell${c == null ? ' empty' : ''}${g.flags[i] ? ' flag' : ''}${g.marks[i] ? ' edited' : ''}${day === week.days[i] ? ' day-on' : ''}${day && day !== week.days[i] ? ' day-off' : ''}`}>
                         {open
-                          ? <button type="button" className={`cell-btn${g.flags[i] ? '' : ' plain'}`} title={t(g.flags[i] ? 'wk.cellHint' : 'wk.cellEditHint')} onClick={() => setDetail({ route: g.route, date: week.days[i]! })}>
+                          ? <button type="button" className={`cell-btn${g.flags[i] ? '' : ' plain'}`} title={t(g.flags[i] ? 'wk.cellHint' : 'wk.cellEditHint')} onClick={() => setDetail({ route: g.route, date: week.days[i]!, flagged: !!g.flags[i] })}>
                               {c == null ? '–' : f.number(c)}<EditMark kind={g.marks[i]} />{g.flags[i] && <span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>}
                             </button>
                           : c == null ? '–' : f.number(c)}
@@ -234,10 +236,7 @@ function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d:
         <Dialog open onClose={() => setDetail(null)} title={t('wk.cellTitle', { route: detail.route, day: f.date(detail.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}>
           <div className="stack" style={{ gap: 16 }}>
             {shown.length > 0 && <ExceptionList items={shown} week={week} />}
-            <section className="stack" style={{ gap: 10 }} aria-label={t('rr.section')}>
-              {shown.length > 0 && <h3 className="rr-head">{t('rr.section')}</h3>}
-              <ReportRecord refTo={{ operation: week.operation.code, date: detail.date, route: detail.route }} />
-            </section>
+            <CorrectionSection key={`${detail.route}-${detail.date}`} behindLink={detail.flagged} refTo={{ operation: week.operation.code, date: detail.date, route: detail.route }} />
           </div>
         </Dialog>
       )}

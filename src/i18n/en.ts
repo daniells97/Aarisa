@@ -1685,6 +1685,7 @@ export const en = {
   "rep.replaced": "{count} days were updated with the new file.",
   "rep.goneWarn": "Updating leaves the {count} lines not in this file without pieces (and the check flags them again).",
   "rep.goneWarnOne": "Updating leaves the line not in this file without pieces (and the check flags it again).",
+  "rr.openForm": "Correct the pieces by hand",
 } as const;
 
 export type MessageKey = keyof typeof en;
