@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { auditLog, operations, payPeriods, payrollRuns, routeExecutions, routes, sortCodes } from '~/db/schema';
+import { approvedDays, auditLog, operations, payPeriods, payrollRuns, routeExecutions, routes, sortCodes, users } from '~/db/schema';
 import { actorAs, withRollback, activeTforceRouteCount, driverNamed, contractorNamed, usualOnDay } from '../../tests/helpers/db';
 import { ForbiddenError } from './actor';
 import { createDriver } from './people';
@@ -95,12 +95,18 @@ describe("today's drivers (server)", () => {
       expect(row).toMatchObject({ status: 'changed', today: { name: 'Pedro (Puma)' } });
     }));
 
-  it('days in an approved T-Force period are locked', () =>
+  it('approved T-Force days are locked, and paid ones for good', () =>
     withRollback(async (tx) => {
       const [op] = await tx.select().from(operations).where(eq(operations.code, 'tforce'));
+      const [u] = await tx.insert(users).values({ zitadelSub: 'test:locked-days', name: 'Owner L', email: 'ld@test', role: 'owner' }).returning();
       const [p] = await tx.insert(payPeriods).values({ operationId: op!.id, startDate: '2026-08-31', endDate: '2026-09-06' }).returning();
-      await tx.insert(payrollRuns).values({ payPeriodId: p!.id, status: 'approved' });
+      const [run] = await tx.insert(payrollRuns).values({ payPeriodId: p!.id, status: 'approved' }).returning();
+      await tx.insert(approvedDays).values([
+        { operationId: op!.id, date: '2026-09-02', approvedBy: u!.id },
+        { operationId: op!.id, date: '2026-09-03', approvedBy: u!.id, payrollRunId: run!.id },
+      ]);
       const a = await route(tx, '9000A');
+      await expect(setAssignment(tx, actorAs('owner'), { date: '2026-09-02', routeId: a.id, payee: null })).rejects.toMatchObject({ code: 'day_approved' });
       await expect(setAssignment(tx, actorAs('owner'), { date: '2026-09-03', routeId: a.id, payee: null })).rejects.toMatchObject({ code: 'period_locked' });
     }));
 });

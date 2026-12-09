@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { routes, serviceTypes, settlementLines, workRecords } from '~/db/schema';
-import { TFORCE_CSV, actorAs, clearTforceReports, withRollback, driverNamed, contractorNamed } from '../../tests/helpers/db';
+import { TFORCE_CSV, actorAs, clearTforceReports, withRollback, driverNamed, contractorNamed, payDates } from '../../tests/helpers/db';
 import { ForbiddenError } from './actor';
 import { completeExtraJob, createExtraJob, listExtraJobs } from './extra-jobs';
-import { loadRun } from './payroll';
+import { loadRun, rangePay } from './payroll';
 import { importTforce, loadTforceWeek, resolveTforceException } from './tforce';
 import { addRate } from './setup';
 
@@ -64,7 +64,7 @@ describe('extra jobs (server)', () => {
       }
     }));
 
-  it("joins the week's T-Force payroll at the agreed amount, not as a route-day", () =>
+  it("is paid with the week's T-Force days at the agreed amount, not as a route-day", () =>
     withRollback(async (tx) => {
       const owner = actorAs('owner');
       await clearTforceReports(tx);
@@ -74,11 +74,11 @@ describe('extra jobs (server)', () => {
       }
       const [ecom] = await tx.select().from(serviceTypes).where(eq(serviceTypes.code, 'ecommerce'));
       await addRate(tx, owner, { serviceTypeId: ecom!.id, tierId: null, clientRateCents: 150, driverRateCents: 110, effectiveFrom: '2026-06-01' });
-      const before = await loadRun(tx, owner, 'tforce-2026-06-15');
+      const before = await rangePay(tx, 'tforce', '2026-06-15', '2026-06-21');
       await createExtraJob(tx, owner, { clientUuid: randomUUID(), service: 'recovery_route', date: '2026-06-18', nearRouteId: null, payee: { contractorId: (await puma(tx)).id }, clientAmountCents: 180_00, driverAmountCents: 120_00, orderNumber: 'TF-55821', note: null });
-      const after = await loadRun(tx, owner, 'tforce-2026-06-15');
-      expect(after.totals.payCents - before.totals.payCents).toBe(120_00);
-      expect(after.totals.routeDays).toBe(before.totals.routeDays);
+      expect((await rangePay(tx, 'tforce', '2026-06-15', '2026-06-21')).payCents - before.payCents).toBe(120_00);
+      const after = await loadRun(tx, owner, await payDates(tx, owner, 'tforce', '2026-06-15', '2026-06-21'));
+      expect(after.totals.routeDays).toBe(73);
       expect(after.totals.extraJobs).toBe(1);
       expect(after.lines.find((l) => l.contractor)).toMatchObject({ routeDays: 10, extraJobs: 1 });
     }));

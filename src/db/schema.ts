@@ -531,8 +531,11 @@ export const payAdjustments = core.table('pay_adjustments', {
   confirmedBy: uuid('confirmed_by_user_id').references(() => users.id),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   createdBy: uuid('created_by_user_id').references(() => users.id),
-  // A repayment of a loan or advance (a deduction in the period the owner chose).
+  // A repayment of a loan or advance (a deduction in the payment the owner chose).
   loanId: uuid('driver_loan_id').references((): AnyPgColumn => driverLoans.id),
+  // A correction for a day already paid (an accepted claim): paid in the next payment, never with its day.
+  // Waiting while payPeriodId is null; the payment that pays it sets payPeriodId.
+  late: boolean('is_late').notNull().default(false),
   createdAt: createdAt(), updatedAt: updatedAt(),
 }, (t) => [
   index('pay_adjustments_execution').on(t.executionId),
@@ -636,9 +639,11 @@ export const payPeriods = core.table('pay_periods', {
   operationId: uuid('operation_id').notNull().references(() => operations.id),
   startDate: date('start_date').notNull(),
   endDate: date('end_date').notNull(),
-  // 'regular' follows the contract's pay cycle; 'special' is any dates the owner chose (two weeks together,
-  // one day), for everyone or for one person (payeeId: a final settlement). Its days leave the regular runs.
-  kind: text('period_kind').notNull().default('regular'),
+  // 'payment' (Dec 9 2026): the dates the owner chose to pay (a week, a day, any range); it pays the approved
+  // days in them not paid yet, and with includesEarlier the approved, unpaid days before them too.
+  // 'regular' (the contract's cycle) and 'special' are runs approved before that model; they stay as history.
+  kind: text('period_kind').notNull().default('payment'),
+  includesEarlier: boolean('includes_earlier').notNull().default(false),
   payeeId: uuid('payee_id').references(() => payees.id),
   reason: text('reason'),
   createdBy: uuid('created_by_user_id').references(() => users.id),
@@ -646,7 +651,7 @@ export const payPeriods = core.table('pay_periods', {
 
 /**
  * Days whose records the owner approved (client request, Dec 9 2026): any range, after the review. An
- * approved day is locked; only approved days are paid. Undone by the owner while nothing in it is paid.
+ * approved day is locked; only approved days are paid. Undone by the owner while the day isn't paid.
  */
 export const approvedDays = core.table('approved_days', {
   id: id('approved_day_id'),
@@ -654,7 +659,9 @@ export const approvedDays = core.table('approved_days', {
   date: date('work_date').notNull(),
   approvedBy: uuid('approved_by_user_id').notNull().references(() => users.id),
   approvedAt: timestamp('approved_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex('approved_day_op_date').on(t.operationId, t.date)]);
+  // The approved payment that paid this day; null while it isn't paid. A day is paid once.
+  payrollRunId: uuid('payroll_run_id').references((): AnyPgColumn => payrollRuns.id),
+}, (t) => [uniqueIndex('approved_day_op_date').on(t.operationId, t.date), index('approved_days_run').on(t.payrollRunId)]);
 
 export const payrollRuns = core.table('payroll_runs', {
   id: id('payroll_run_id'),

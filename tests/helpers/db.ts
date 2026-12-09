@@ -25,7 +25,7 @@ export const ALL_ROLES: Role[] = ['owner', 'dispatcher', 'finance', 'viewer'];
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { and, inArray } from 'drizzle-orm';
-import { claims, exceptions, payAdjustments, otherRevenues, operations, paymentAllocations, paymentsReceived, payPeriods, payrollLines, payrollRuns, reportImportRows, reportImports, routeExecutions, settlementLines, workRecords } from '~/db/schema';
+import { approvedDays, claims, exceptions, payAdjustments, otherRevenues, operations, paymentAllocations, paymentsReceived, payPeriods, payrollLines, payrollRuns, reportImportRows, reportImports, routeExecutions, settlementLines, workRecords } from '~/db/schema';
 
 /** Work records and pay adjustments of an operation (they hang from its executions). */
 async function clearWork(tx: Tx, operationId: string) {
@@ -42,6 +42,8 @@ export async function clearHovership(tx: Tx) {
   // Exceptions and work point at runs and settlement lines, so they go first.
   await tx.delete(exceptions).where(eq(exceptions.operationId, op!.id));
   await clearWork(tx, op!.id);
+  // Approved days point at the payments that paid them.
+  await tx.delete(approvedDays).where(eq(approvedDays.operationId, op!.id));
   const periods = await tx.select({ id: payPeriods.id }).from(payPeriods).where(eq(payPeriods.operationId, op!.id));
   for (const p of periods) {
     const runs = await tx.select({ id: payrollRuns.id }).from(payrollRuns).where(eq(payrollRuns.payPeriodId, p.id));
@@ -66,6 +68,8 @@ export async function clearTforceReports(tx: Tx) {
   // Exceptions and work point at runs and settlement lines, so they go first.
   await tx.delete(exceptions).where(eq(exceptions.operationId, op!.id));
   await clearWork(tx, op!.id);
+  // Approved days point at the payments that paid them.
+  await tx.delete(approvedDays).where(eq(approvedDays.operationId, op!.id));
   const periods = await tx.select({ id: payPeriods.id }).from(payPeriods).where(eq(payPeriods.operationId, op!.id));
   for (const p of periods) {
     const runs = await tx.select({ id: payrollRuns.id }).from(payrollRuns).where(eq(payrollRuns.payPeriodId, p.id));
@@ -130,4 +134,21 @@ export async function usualOnDay(tx: Tx, date: string, operation?: string) {
     seen.add(who);
     await setRouteStatus(tx, d, { date, routeId: r.routeId, status: 'proposed' });
   }
+}
+
+/**
+ * Approves the days from `from` to `to` (as the owner does on the review screens) and prepares a payment for
+ * them; returns its run id. Pay what is approved (Dec 9 2026).
+ */
+export async function payDates(tx: Tx, owner: Actor, operation: string, from: string, to: string, includesEarlier = false) {
+  const { approveDays } = await import('~/server/approvals');
+  const { createPayment } = await import('~/server/payroll');
+  // Approving needs a person behind it; tests that act as a bare role get one.
+  if (!owner.userId) {
+    const { users } = await import('~/db/schema');
+    const [u] = await tx.insert(users).values({ zitadelSub: `test:pay-${crypto.randomUUID()}`, name: 'Owner', email: `pay-${crypto.randomUUID()}@test`, role: 'owner' }).returning();
+    owner = { ...owner, userId: u!.id };
+  }
+  await approveDays(tx, owner, { operation, from, to });
+  return (await createPayment(tx, owner, { operation, from, to, includesEarlier })).runId;
 }

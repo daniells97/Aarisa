@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { auditLog, exceptions, otherRevenues, payAdjustments, routeExecutions, payPeriods, payrollLines, payrollRuns, reportImports, users, workView } from '~/db/schema';
-import { HOVERSHIP_CSV, actorAs, clearHovership, withRollback, driverWithCode } from '../../tests/helpers/db';
+import { approvedDays, auditLog, exceptions, otherRevenues, payAdjustments, routeExecutions, payPeriods, payrollLines, payrollRuns, reportImports, users, workView } from '~/db/schema';
+import { HOVERSHIP_CSV, actorAs, clearHovership, withRollback, driverWithCode, payDates } from '../../tests/helpers/db';
 import { importHovership, resolveUnknownCode, setBonus } from './hovership';
 import { approveRun, markRunPaid, reopenRun } from './payroll';
 
@@ -20,10 +20,11 @@ describe('audit log (rule 4)', () => {
       const robert = await driverWithCode(tx, 'DUB061');
       await setBonus(tx, owner, { driverId: robert!.id, date: '2026-06-15', bonusCents: 12_34 });
       const start = new Date('2026-06-22T17:00:00Z');
-      await approveRun(tx, owner, 'hovership-2026-06-08', 13_389_00 - 40_00 + 12_34, start);
-      await reopenRun(tx, owner, 'hovership-2026-06-08', start);
-      await approveRun(tx, owner, 'hovership-2026-06-08', 13_389_00 - 40_00 + 12_34, start);
-      await markRunPaid(tx, owner, 'hovership-2026-06-08', start);
+      const runId = await payDates(tx, owner, 'hovership', '2026-06-08', '2026-06-21');
+      await approveRun(tx, owner, runId, 13_389_00 - 40_00 + 12_34, start);
+      await reopenRun(tx, owner, runId, start);
+      await approveRun(tx, owner, runId, 13_389_00 - 40_00 + 12_34, start);
+      await markRunPaid(tx, owner, runId, start);
 
       const audited = async (table: string, ids: string[]) => {
         if (!ids.length) return [];
@@ -39,6 +40,7 @@ describe('audit log (rule 4)', () => {
         other_revenues: (await tx.select({ id: otherRevenues.id }).from(otherRevenues).where(eq(otherRevenues.operationId, op.id))).map((r) => r.id),
         exceptions: (await tx.select({ id: exceptions.id }).from(exceptions).where(eq(exceptions.operationId, op.id))).map((r) => r.id),
         pay_periods: periodIds,
+        approved_days: (await tx.select({ id: approvedDays.id }).from(approvedDays).where(eq(approvedDays.operationId, op.id))).map((r) => r.id),
         payroll_runs: runIds,
         payroll_lines: (await tx.select({ id: payrollLines.id }).from(payrollLines).where(inArray(payrollLines.runId, runIds))).map((r) => r.id),
         pay_adjustments: (await tx.select({ id: payAdjustments.id }).from(payAdjustments).innerJoin(routeExecutions, eq(routeExecutions.id, payAdjustments.executionId))

@@ -1,16 +1,15 @@
-import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { approvedDays, exceptions, reportImports, users } from '~/db/schema';
-import { addDays } from '~/domain/dates';
+import { addDays, weekStart } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
 import { audit } from './audit';
 import { RuleError } from './errors';
-import { getOperation, lockedPeriodStarts } from './ops';
-import { periodFor } from '~/domain/periods';
+import { getOperation } from './ops';
 
 // Approving records by day (client request, Dec 9 2026): the owner reviews any dates (one day, Dec 1–10, a week)
-// and approves them; approved days are locked and only they are paid. Payroll picks from what is approved.
+// and approves them; approved days are locked and only they are paid. A payment pays approved days (payroll.ts).
 
 const MAX_DAYS = 93;
 
@@ -40,15 +39,17 @@ async function blockersFor(tx: Tx, op: Awaited<ReturnType<typeof getOperation>>,
   const [open] = await tx.select({ n: sql<number>`count(*)::int` }).from(exceptions)
     .where(and(eq(exceptions.operationId, op.id), eq(exceptions.status, 'open'), gte(exceptions.date, from), lte(exceptions.date, to)));
   const imports = await tx.select({ start: reportImports.periodStart, end: reportImports.periodEnd }).from(reportImports)
-    .where(and(eq(reportImports.operationId, op.id), lte(reportImports.periodStart, to), gte(reportImports.periodEnd, from), inArray(reportImports.status, ['done', 'partial'])));
-  const missingReport = dates.filter((d) => !imports.some((i) => i.start && i.end && i.start <= d && i.end >= d));
+    .where(and(eq(reportImports.operationId, op.id), lte(reportImports.periodStart, to), gte(reportImports.periodEnd, addDays(from, -6)), inArray(reportImports.status, ['done', 'partial'])));
+  // Reports are weekly: one covers the whole weeks of its dates (a Sunday without deliveries isn't in the file).
+  const missingReport = dates.filter((d) => !imports.some((i) => i.start && i.end && weekStart(i.start) <= d && addDays(weekStart(i.end), 6) >= d));
   return { openExceptions: op.blocksPayrollOnExceptions ? open?.n ?? 0 : 0, missingReport };
 }
 
-/** Days already in an approved or paid payroll can't lose their approval. */
+/** Days already paid (in an approved or paid payment) can't lose their approval. */
 async function paidDates(tx: Tx, op: Awaited<ReturnType<typeof getOperation>>, dates: string[]) {
-  const locked = await lockedPeriodStarts(tx, op.id, dates[0]!, dates.at(-1)!);
-  return dates.filter((d) => locked.has(periodFor(op.cycleAnchor, op.payCycle, d).start));
+  const rows = await tx.select({ date: approvedDays.date }).from(approvedDays)
+    .where(and(eq(approvedDays.operationId, op.id), inArray(approvedDays.date, dates), isNotNull(approvedDays.payrollRunId)));
+  return rows.map((r) => r.date).sort();
 }
 
 export async function dayApprovalState(tx: Tx, actor: Actor, input: { operation: string; from: string; to: string }) {

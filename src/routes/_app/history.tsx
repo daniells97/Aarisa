@@ -466,12 +466,12 @@ function PersonGrid({ people, from, to }: { people: GridPerson[]; from: string; 
 }
 
 type Pay = NonNullable<Awaited<ReturnType<typeof getHistory>>['pay']>;
-const RUN_LABEL = { draft: 'hi.pay.draft', ready: 'hi.pay.ready', approved: 'hi.pay.approved', reopened: 'hi.pay.reopened', paid: 'hi.pay.paid' } as const;
-const RUN_TONE = { draft: 'waiting', ready: 'waiting', approved: 'ok', reopened: 'warn', paid: 'ok' } as const;
+const RUN_LABEL = { not_approved: 'hi.pay.notApproved', to_pay: 'hi.pay.toPay', draft: 'hi.pay.draft', ready: 'hi.pay.ready', approved: 'hi.pay.approved', reopened: 'hi.pay.reopened', paid: 'hi.pay.paid' } as const;
+const RUN_TONE = { not_approved: 'waiting', to_pay: 'waiting', draft: 'waiting', ready: 'waiting', approved: 'ok', reopened: 'warn', paid: 'ok' } as const;
 
 /**
  * What the person picked earns in the period, from every client, with payroll's own numbers (Dec 8 2026):
- * each pay period that touches it, what of it is already approved or paid, and loan repayments.
+ * each payment that paid some of its days, the days approved and not paid yet, those not approved yet, and loan repayments.
  */
 function PayPanel({ pay }: { pay: Pay }) {
   const t = useT();
@@ -498,9 +498,11 @@ function PayPanel({ pay }: { pay: Pay }) {
           </thead>
           <tbody>
             {pay.periods.map((p) => (
-              <tr key={p.runId}>
+              <tr key={`${p.operation}-${p.runId ?? p.status}`}>
                 <td>
-                  <Link to="/payroll/$runId" params={{ runId: p.runId }}><strong>{p.name}</strong> {short(p.start)} – {short(p.end)}</Link>
+                  {p.runId
+                    ? <Link to="/payroll/$runId" params={{ runId: p.runId }}><strong>{p.name}</strong> {short(p.start)} – {short(p.end)}</Link>
+                    : <><strong>{p.name}</strong> {short(p.start)} – {short(p.end)}</>}
                   {p.partial && <span className="sub">{t('hi.pay.partial')}</span>}
                 </td>
                 <td><Pill tone={RUN_TONE[p.status as keyof typeof RUN_TONE] ?? 'waiting'}>{t(RUN_LABEL[p.status as keyof typeof RUN_LABEL] ?? 'hi.pay.draft')}</Pill></td>

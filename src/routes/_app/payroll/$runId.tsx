@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router';
+import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
-import { approve, deleteSpecial, getRun, markPaid, reopen } from '~/server/payroll-fns';
+import { approve, getRun, markPaid, removePayment, reopen, setEarlier } from '~/server/payroll-fns';
 import { deductFromRun, getRunLoans, undoDeduction } from '~/server/ledger-fns';
-import { TextField, parseAmount } from '~/ui';
+import { CheckField, TextField, parseAmount } from '~/ui';
 import { Button, Dialog, Figures, Icon, PageHead, Panel, Pill, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
 import { blockerText, rangeText, statusTone } from '~/ui/payroll-text';
 import { useClientName } from '~/ui/ClientNames';
@@ -62,14 +62,14 @@ function RunPage() {
               </a>
             )}
             {run.canDelete && <Button onClick={async () => {
-              const res = await deleteSpecial({ data: { runId: run.runId } });
+              const res = await removePayment({ data: { runId: run.runId } });
               if (!res.ok) return toast(t(`error.${res.code}` as MessageKey));
-              toast(t('pay.special.deleted'));
+              toast(t('pm.deleted'));
               await navigate({ to: '/payroll' });
-            }}>{t('pay.special.delete')}</Button>}
+            }}>{t('pm.delete')}</Button>}
             {run.canReopen && <Button onClick={() => act(() => reopen({ data: { runId: run.runId } }), 'pay.reopened')}>{t('pay.reopen')}</Button>}
             {run.canMarkPaid && <Button onClick={() => act(() => markPaid({ data: { runId: run.runId } }), 'pay.markedPaid')}>{t('pay.markPaid')}</Button>}
-            {!frozen && (
+            {!frozen && !run.legacy && (
               <Button id="approve" variant="primary" onClick={() => setApproving(true)} disabledReason={approveReason}>
                 {t('pay.review')}
               </Button>
@@ -77,11 +77,8 @@ function RunPage() {
           </div>
         }
       />
-      {run.special && (
-        <p className="notice notice-info" style={{ margin: 0 }}>
-          <strong>{run.special.forOne ? t('pay.special.forOne', { name: run.special.payeeName ?? '' }) : t('pay.special.label')}</strong>{' · '}{run.special.reason}. {t('pay.special.note')}
-        </p>
-      )}
+      {run.payment && <PaymentDays run={run} />}
+      {run.legacy && <p className="notice notice-info" style={{ margin: 0 }}>{t('pm.legacy')}</p>}
       {frozen && (
         <p className="notice notice-info" style={{ margin: 0 }}>
           {t('pay.lockedNote')} {run.canReopen && run.reopenableUntil && t('pay.reopenUntil', { when: f.dateTime(run.reopenableUntil) })}
@@ -199,6 +196,48 @@ function RunLoans({ runId, data, frozen }: { runId: string; data: Awaited<Return
   );
 }
 
+/** Which days the payment pays, what it leaves out and the approved days from before still unpaid. */
+function PaymentDays({ run }: { run: Run }) {
+  const t = useT();
+  const f = useFormat();
+  const router = useRouter();
+  const toast = useToast();
+  const p = run.payment!;
+  const short = (d: string) => f.date(d, { month: 'short', day: 'numeric' });
+  const list = (ds: string[]) => ds.length > 6 ? `${ds.slice(0, 6).map(short).join(', ')}…` : ds.map(short).join(', ');
+  const frozen = run.status === 'approved' || run.status === 'paid';
+  const toggle = async (on: boolean) => {
+    const res = await setEarlier({ data: { runId: run.runId, includesEarlier: on } });
+    if (!res.ok) return toast(t(`error.${res.code}` as MessageKey));
+    await router.invalidate();
+  };
+  return (
+    <Panel>
+      <ul className="checks panel-body" style={{ margin: 0 }}>
+        <li>
+          {run.paidDays.count
+            ? t('pm.pays', { count: run.paidDays.count, range: rangeText({ start: run.paidDays.first!, end: run.paidDays.last! }, t, f) })
+            : t('pm.paysNothing')}
+        </li>
+        {!frozen && p.notApproved.length > 0 && (
+          <li><WarningDiamond size={20} />
+            <span>{t('pm.notApproved', { count: p.notApproved.length, days: list(p.notApproved) })}{' '}
+              <Link to="/reviews/pending" search={{ from: run.period.start, to: run.period.end, client: run.operation } as never}>{t('pm.goReview')}</Link></span>
+          </li>
+        )}
+        {!frozen && p.paidElsewhere.length > 0 && <li className="muted">{t('pm.paidElsewhere', { count: p.paidElsewhere.length, days: list(p.paidElsewhere) })}</li>}
+        {!frozen && p.corrections > 0 && <li>{t('pm.corrections', { count: p.corrections })}</li>}
+        {!frozen && p.earlier && <li><WarningDiamond size={20} />{t('pm.earlierLeft', { count: p.earlier.count, range: rangeText({ start: p.earlier.first, end: p.earlier.last }, t, f) })}</li>}
+      </ul>
+      {run.canEdit && (p.includesEarlier || p.earlier) && (
+        <div className="panel-body" style={{ paddingTop: 0 }}>
+          <CheckField label={t('pm.includeEarlier')} checked={p.includesEarlier} onChange={(e) => void toggle(e.target.checked)} />
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 function ApproveDialog({ run, range, onClose }: { run: Run; range: string; onClose: () => void }) {
   const t = useT();
   const opName = useClientName();
@@ -238,8 +277,7 @@ function ApproveDialog({ run, range, onClose }: { run: Run; range: string; onClo
       <section aria-labelledby="checks-h" className="stack" style={{ gap: 8 }}>
         <h3 id="checks-h" style={{ fontSize: 20 }}>{t('ap.checks')}</h3>
         <ul className="checks">
-          {run.weeks.map((wk) => <li key={wk.start}><span className="check-ok" aria-hidden="true">✓</span>{t('pay.weekRead', { date: f.date(wk.start, { month: 'long', day: 'numeric' }) })}</li>)}
-          <li><span className="check-ok" aria-hidden="true">✓</span>{t(run.driverSource === 'daily_list' ? 'ap.checkExceptions' : 'ap.checkCodes')}</li>
+          <li><span className="check-ok" aria-hidden="true">✓</span>{t('ap.checkDays', { count: run.paidDays.count })}</li>
           <li><span className="check-ok" aria-hidden="true">✓</span>{t('ap.checkRates')}</li>
         </ul>
       </section>

@@ -6,7 +6,7 @@ import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
 import { latestHovershipWeek, loadHovershipWeek } from './hovership';
 import { listOperations } from './ops';
-import { listRuns } from './payroll';
+import { listRuns, rangePay } from './payroll';
 import { loadTforceWeek } from './tforce';
 import { loadSettlements } from './settlements';
 import { olderOpen } from './reviews';
@@ -22,7 +22,7 @@ export type NeedItem =
   | (OpRef & { kind: 'older_open'; count: number; before: string })
   | (OpRef & { kind: 'unknown_codes'; count: number; week: string })
   | (OpRef & { kind: 'run_ready'; runId: string; start: string; end: string; payCents: number })
-  | (OpRef & { kind: 'run_blocked'; runId: string; start: string; end: string; reason: string })
+  | (OpRef & { kind: 'to_pay'; count: number; start: string; end: string })
   | (OpRef & { kind: 'missing_rates'; count: number; week: string })
   | (OpRef & { kind: 'lost_day'; name: string; date: string; packages: number; bonusCents: number; marginCents: number; count: number; week: string });
 
@@ -33,7 +33,7 @@ export type OverviewOp = {
   payCycle: string; termsDays: number; settlementKind: string;
   units: number; routeDays: number;
   revenueCents: number | null; driversCents: number | null; profitCents: number | null;
-  /** Bonuses inside what drivers get; paid = the part of it in runs already marked paid; drivers = people who worked. */
+  /** Bonuses inside what drivers get; paid = the part of it in payments already marked paid; drivers = people who worked. */
   bonusCents: number | null; paidCents: number; drivers: number;
   open: number; ratesMissing: boolean; hasData: boolean;
 };
@@ -84,11 +84,10 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
     const list = [];
     for (const o of listOps) {
       const w = await loadTforceWeek(tx, actor, start, o.code);
-      const run = runs.runs.find((r) => r.operation === o.code && r.period.start <= start && r.period.end >= start);
-      const ratesMissing = !!run?.blockers.some((b) => b.kind === 'missing_rates');
-      // A weekly run is this week; a longer one is counted once, in the week it starts.
-      const pay = run && !ratesMissing && run.period.start === start ? run.payCents : 0;
-      list.push({ o, w, run, ratesMissing, pay });
+      // The week's work at the rate valid each day; paid = the days in payments marked paid.
+      const fig = await rangePay(tx, o.code, start, addDays(start, 6));
+      const ratesMissing = fig.missingRates > 0;
+      list.push({ o, w, fig, ratesMissing, pay: ratesMissing ? 0 : fig.payCents });
     }
     return { start, rep, list };
   };
@@ -124,26 +123,26 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
         driversCents: sum(ws, (w) => w.totals.driverPayCents),
         profitCents: showMoney ? profit : null,
         bonusCents: sum(ws, (w) => w.totals.bonusCents),
-        // A week's pay counts as paid when the run that holds it is marked paid.
-        paidCents: weeks.reduce((s, wk, i) => s + (runs.runs.some((r) => r.operation === o.code && r.status === 'paid' && r.period.start <= wk.start && r.period.end >= wk.start) ? ws[i]!.totals.driverPayCents ?? 0 : 0), 0),
+        // The part of the pay on days in payments already marked paid.
+        paidCents: (await rangePay(tx, o.code, starts[0]!, addDays(starts.at(-1)!, 6))).paidCents,
         drivers: (await peopleOf(o.code)).size,
         open: 0, ratesMissing: ws.some((w) => w.missingRates > 0), hasData: ws.some((w) => w.drivers.length > 0),
       };
     }
     const ls = listOf(o.code);
     const pay = sum(ls, (l) => l.pay);
-    // Revenue, bonuses and profit come from the run (counted in the week it starts), once its rates are in.
-    const counted = ls.filter((l) => l.pay && l.run);
+    // Revenue, bonuses and profit once its rates are in.
+    const counted = ls.filter((l) => !l.ratesMissing && l.pay);
     const known = counted.length > 0;
     return {
       ...base, kind: 'daily_list' as const,
       units: sum(ls, (l) => l.w.summary.pieces),
       routeDays: sum(ls, (l) => l.w.summary.routeDays),
-      revenueCents: showMoney && known ? sum(counted, (l) => l.run!.revenueCents) : null,
+      revenueCents: showMoney && known ? sum(counted, (l) => l.fig.revenueCents) : null,
       driversCents: pay || null,
-      profitCents: showMoney && known ? sum(counted, (l) => l.run!.profitCents) : null,
-      bonusCents: known ? sum(counted, (l) => l.run!.bonusCents) : null,
-      paidCents: sum(counted, (l) => (l.run!.status === 'paid' ? l.pay : 0)),
+      profitCents: showMoney && known ? sum(counted, (l) => l.fig.revenueCents - l.fig.payCents) : null,
+      bonusCents: known ? sum(counted, (l) => l.fig.bonusCents) : null,
+      paidCents: sum(counted, (l) => l.fig.paidCents),
       drivers: (await peopleOf(o.code)).size,
       open: sum(ls, (l) => l.w.summary.open), ratesMissing: ls.some((l) => l.ratesMissing), hasData: ls.some((l) => l.w.summary.routeDays > 0),
     };
@@ -164,16 +163,15 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
     if (w.unknownCodes.length) needs.push({ ...ref(o), kind: 'unknown_codes', count: w.unknownCodes.length, week: start });
     if (w.missingRates) needs.push({ ...ref(o), kind: 'missing_rates', count: w.missingRates, week: start });
   }
-  for (const o of ops) {
-    const run = runs.runs.find((r) => r.operation === o.code && r.period.start <= start && r.period.end >= start);
-    if (!run) continue;
-    if ((run.status === 'ready' || run.status === 'reopened') && can(actor.role, 'payroll.approve')) {
-      needs.push({ ...ref(o), kind: 'run_ready', runId: run.runId, start: run.period.start, end: run.period.end, payCents: run.payCents });
-      continue;
+  // Payroll: a payment ready to approve, or else approved days still to pay (owner only).
+  if (can(actor.role, 'payroll.approve')) {
+    for (const o of ops) {
+      const info = runs.operations.find((x) => x.code === o.code);
+      const run = info?.openRunId ? runs.runs.find((r) => r.runId === info.openRunId) : null;
+      if (run && (run.status === 'ready' || run.status === 'reopened')) {
+        needs.push({ ...ref(o), kind: 'run_ready', runId: run.runId, start: run.paidDays.first ?? run.period.start, end: run.period.end, payCents: run.payCents });
+      } else if (!run && info?.unpaid) needs.push({ ...ref(o), kind: 'to_pay', count: info.unpaid.count, start: info.unpaid.first, end: info.unpaid.last });
     }
-    // A blocker already listed above (open exceptions, or a report client's missing rates) isn't said twice.
-    const b = run.status === 'draft' ? run.blockers.find((x) => x.kind !== 'open_exceptions' && !(x.kind === 'missing_rates' && o.driverSource === 'report_code')) : undefined;
-    if (b && b.kind !== 'no_work') needs.push({ ...ref(o), kind: 'run_blocked', runId: run.runId, start: run.period.start, end: run.period.end, reason: b.kind === 'missing_report' ? `missing_report:${b.weeks.join(',')}` : b.kind === 'missing_rates' ? `missing_rates:${b.count}` : b.kind });
   }
   // Money already paid out and not collected comes right after payroll blockers (design 6.2).
   if (showMoney) {

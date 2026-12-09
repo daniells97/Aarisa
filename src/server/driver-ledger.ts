@@ -1,20 +1,18 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { adjustmentTypes, driverLoans, driverNotes, drivers, payAdjustments, payPeriods, payrollRuns, users } from '~/db/schema';
+import { adjustmentTypes, driverLoans, driverNotes, drivers, payAdjustments, payPeriods, users } from '~/db/schema';
 import { can } from '~/domain/permissions';
-import { periodFor } from '~/domain/periods';
 import { ForbiddenError, assertCan, canRecordLoans, type Actor } from './actor';
 import { audit } from './audit';
 import { RuleError } from './errors';
 import { payeeIdOf } from './executions';
-import { assertNotLocked, getOperation } from './ops';
 import { driverProfiles, payeeNameMaps } from './people';
-import { parseRunId } from './payroll';
+import { frozenStatus, resolve } from './payroll';
 
 // Notes and loans on a driver. Notes: the owner and dispatchers write them; everyone reads them.
 // Loans and salary advances: the owner (or someone the owner allowed in Team) records them; in each payroll
 // the owner decides how much to take back.
-// A repayment is a deduction (a negative pay adjustment) in that payroll's period, linked to the loan.
+// A repayment is a deduction (a negative pay adjustment) on that payment, linked to the loan.
 
 export type LoanKind = 'loan' | 'advance';
 
@@ -93,23 +91,11 @@ export async function addLoan(tx: Tx, actor: Actor, input: { driverId: string; k
   return row!;
 }
 
+/** A payment still open (not approved) takes repayments; an approved one or an old run is locked (rule 3). */
 async function periodOfRun(tx: Tx, runId: string) {
-  const { operation, start, specialId } = parseRunId(runId);
-  const op = await getOperation(tx, operation);
-  if (specialId) {
-    // A special run (two weeks together, one person's settlement…) takes deductions too, until it's approved.
-    const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.id, specialId), eq(payPeriods.operationId, op.id), eq(payPeriods.kind, 'special')));
-    if (!row) throw new RuleError('not_found');
-    const [run] = await tx.select({ status: payrollRuns.status }).from(payrollRuns).where(eq(payrollRuns.payPeriodId, row.id));
-    if (run && (run.status === 'approved' || run.status === 'paid')) throw new RuleError('period_locked');
-    return row;
-  }
-  const p = periodFor(op.cycleAnchor, op.payCycle, start);
-  if (p.start !== start) throw new RuleError('not_found');
-  await assertNotLocked(tx, op, start); // an approved payroll is locked (rule 3)
-  await tx.insert(payPeriods).values({ operationId: op.id, startDate: p.start, endDate: p.end }).onConflictDoNothing();
-  const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
-  return row!;
+  const { period, run, payment } = await resolve(tx, runId);
+  if (!payment || frozenStatus(run)) throw new RuleError('period_locked');
+  return period;
 }
 
 /** The owner takes back part of a loan in one payroll: a deduction in that period, never more than is left. */
@@ -143,15 +129,9 @@ export async function removeDeduction(tx: Tx, actor: Actor, input: { adjustmentI
 /** Loans for a payroll: everyone who still owes, and what was already taken back in this run's period. */
 export async function loansForRun(tx: Tx, actor: Actor, runId: string, today: string) {
   assertCan(actor, 'payroll.view');
-  const { operation, start, specialId } = parseRunId(runId);
-  const op = await getOperation(tx, operation);
-  const [period] = await tx.select().from(payPeriods).where(specialId
-    ? and(eq(payPeriods.id, specialId), eq(payPeriods.operationId, op.id))
-    : and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, start)));
+  const { period } = await resolve(tx, runId);
   const inThis = (r: { periodId: string | null }) => !!period && r.periodId === period.id;
-  // A person's settlement only shows that person's loans.
-  const forPayee = period?.payeeId ? (await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.payeeId, period.payeeId))).map((d) => d.id) : null;
-  const loans = (await loansOf(tx)).filter((l) => (!forPayee || forPayee.includes(l.driverId)) && (l.balanceCents > 0 || l.repayments.some(inThis)));
+  const loans = (await loansOf(tx)).filter((l) => l.balanceCents > 0 || l.repayments.some(inThis));
   const people = new Map((await driverProfiles(tx, today, [...new Set(loans.map((l) => l.driverId))])).map((p) => [p.id, p.fullName]));
   return {
     canDeduct: can(actor.role, 'payroll.approve'),

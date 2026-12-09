@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { driverProfile } from './people';
 import { and, eq } from 'drizzle-orm';
-import { auditLog, payPeriods, payrollRuns, workView } from '~/db/schema';
+import { approvedDays, auditLog, payPeriods, payrollRuns, users, workView } from '~/db/schema';
 import { ALL_ROLES, HOVERSHIP_CSV, actorAs, clearHovership, withRollback, driverWithCode } from '../../tests/helpers/db';
 import { ForbiddenError } from './actor';
 import { importHovership, loadHovershipWeek, resolveUnknownCode, setBonus } from './hovership';
@@ -92,8 +92,11 @@ describe('Hovership import (server)', () => {
       const rec = await setBonus(tx, actorAs('finance'), input);
       const trail = await tx.select().from(auditLog).where(and(eq(auditLog.recordId, rec.id), eq(auditLog.action, 'update')));
       expect(trail).toHaveLength(1);
+      // The week is paid: every day is in an approved payment.
+      const [u] = await tx.insert(users).values({ zitadelSub: 'test:bonus-lock', name: 'Owner B', email: 'bl@test', role: 'owner' }).returning();
       const [period] = await tx.insert(payPeriods).values({ operationId: op.id, startDate: '2026-06-08', endDate: '2026-06-21' }).returning();
-      await tx.insert(payrollRuns).values({ payPeriodId: period!.id, status: 'approved' });
+      const [run] = await tx.insert(payrollRuns).values({ payPeriodId: period!.id, status: 'approved' }).returning();
+      await tx.insert(approvedDays).values(['15', '16', '17', '18', '19', '20', '21'].map((d) => ({ operationId: op.id, date: `2026-06-${d}`, approvedBy: u!.id, payrollRunId: run!.id })));
       await expect(setBonus(tx, owner, { ...input, bonusCents: 0 })).rejects.toMatchObject({ code: 'period_locked' });
       expect((await loadHovershipWeek(tx, owner, '2026-06-15')).canEditBonus).toBe(false);
     }));

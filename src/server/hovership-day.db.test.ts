@@ -4,9 +4,7 @@ import { ForbiddenError } from './actor';
 import { coverHovership, copyPreviousHovership, removeHovershipLine, restoreHovership, addHovershipPerson, setOnHovership, confirmUsualHovership, loadHovershipDay, setHovershipRoutes, setHovershipUsual, unconfirmUsualHovership } from './hovership-day';
 import { drivers } from '~/db/schema';
 import { eq } from 'drizzle-orm';
-import { periodFor } from '~/domain/periods';
-import { getOperation } from './ops';
-import { loadRun } from './payroll';
+import { rangePay } from './payroll';
 
 const DATE = '2026-12-07';
 const owner = actorAs('owner');
@@ -23,9 +21,7 @@ async function people(tx: Tx, n: number, date = DATE) {
 describe("Today's drivers for Hovership", () => {
   it('a day nobody filled starts empty; people added get routes; routes nobody has or two people share', () =>
     withRollback(async (tx) => {
-      const op = await getOperation(tx, 'hovership');
-      const runId = `hovership-${periodFor(op.cycleAnchor, op.payCycle, DATE).start}`;
-      const payBefore = (await loadRun(tx, owner, runId)).lines.reduce((x, l) => x + l.payCents + l.routeDays, 0);
+      const payBefore = (await rangePay(tx, 'hovership', DATE, DATE)).payCents;
       const day = await loadHovershipDay(tx, actorAs('viewer'), DATE);
       expect(day.rows).toHaveLength(0);
       expect(day.summary.unassigned).toHaveLength(day.options.sortCodes.length);
@@ -42,7 +38,7 @@ describe("Today's drivers for Hovership", () => {
       expect(after.summary.unassigned).not.toContain('200');
       expect(after.summary.shared).toEqual([]);
       // A day with routes but no report yet pays nothing and adds no driver-day.
-      expect((await loadRun(tx, owner, runId)).lines.reduce((x, l) => x + l.payCents + l.routeDays, 0)).toBe(payBefore);
+      expect((await rangePay(tx, 'hovership', DATE, DATE)).payCents).toBe(payBefore);
     }));
 
   it('"Copy the previous day" brings its list with the same routes, to confirm; confirm, change, undo, didn\'t work', () =>

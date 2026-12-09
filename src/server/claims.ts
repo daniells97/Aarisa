@@ -1,13 +1,12 @@
 import { and, asc, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { adjustmentTypes, claims, exceptions, payAdjustments, payPeriods, routeExecutions, serviceTypes, settlementLines, workView } from '~/db/schema';
-import { addDays, todayLA } from '~/domain/dates';
-import { periodFor } from '~/domain/periods';
+import { adjustmentTypes, claims, exceptions, payAdjustments, routeExecutions, serviceTypes, settlementLines, workView } from '~/db/schema';
+import { addDays } from '~/domain/dates';
 import { rateFor } from '~/domain/rates';
 import { assertCan, type Actor } from './actor';
 import { audit } from './audit';
 import { RuleError } from './errors';
-import { getOperationById, lockedPeriodStarts, type Operation } from './ops';
+import { getOperationById } from './ops';
 import { clientRate, valuationContext } from './valuation';
 
 // Claims from the weekly check ("Ask T-Force") and their reconciliation. The owner decides every amount:
@@ -97,18 +96,6 @@ export async function openClaim(tx: Tx, actor: Actor, ex: ExceptionRow, basis: A
   return { line: line!, claim: claim! };
 }
 
-/** The first pay period of the contract, from today on, that is not approved yet: where late corrections are paid. */
-async function openPayPeriod(tx: Tx, op: Operation, from: string) {
-  let p = periodFor(op.cycleAnchor, op.payCycle, from);
-  for (let i = 0; i < 12; i++) {
-    if (!(await lockedPeriodStarts(tx, op.id, p.start, p.end)).has(p.start)) break;
-    p = periodFor(op.cycleAnchor, op.payCycle, addDays(p.end, 1));
-  }
-  await tx.insert(payPeriods).values({ operationId: op.id, startDate: p.start, endDate: p.end }).onConflictDoNothing();
-  const [row] = await tx.select().from(payPeriods).where(and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, op.id), eq(payPeriods.startDate, p.start)));
-  return row!;
-}
-
 export interface ClaimResponseInput {
   response: 'accepted' | 'partial' | 'rejected';
   /** What the client agreed to pay; ignored when rejected. */
@@ -119,7 +106,7 @@ export interface ClaimResponseInput {
 
 /**
  * Records the client's answer to a weekly-check claim. The line now expects what was accepted (nothing when
- * rejected). If the owner pays the payee something more, it is a correction in the open pay period.
+ * rejected). If the owner pays the payee something more, it is a late correction: the next payment pays it.
  */
 export async function respondToClaim(tx: Tx, actor: Actor, lineId: string, input: ClaimResponseInput) {
   assertCan(actor, 'settlements.record');
@@ -138,9 +125,8 @@ export async function respondToClaim(tx: Tx, actor: Actor, lineId: string, input
     const [ex] = await tx.select().from(exceptions).where(eq(exceptions.id, claim.exceptionId));
     const basis = await claimBasis(tx, ex!);
     if (!basis.execution?.payeeId) throw new RuleError('no_payee');
-    const period = await openPayPeriod(tx, basis.op, todayLA());
     const [adj] = await tx.insert(payAdjustments).values({
-      payPeriodId: period.id, payeeId: basis.execution.payeeId, executionId: basis.execution.id, typeId: await correctionType(tx),
+      late: true, payPeriodId: null, payeeId: basis.execution.payeeId, executionId: basis.execution.id, typeId: await correctionType(tx),
       amountCents: input.payeeCents, reason: `${line.reference ?? ''}: ${input.response}`.trim(), status: 'confirmed',
       confirmedBy: actor.userId, confirmedAt: new Date(), createdBy: actor.userId,
     }).returning();
@@ -158,13 +144,6 @@ export async function respondToClaim(tx: Tx, actor: Actor, lineId: string, input
     { table: 'settlement_lines', recordId: lineId, action: 'update', before: line, after: lineAfter, userId: actor.userId, source: actor.source },
   ]);
   return claimAfter!;
-}
-
-/** Corrections paid in a later period than their work (an accepted claim), per payee, for one period. */
-export async function lateCorrections(tx: Tx, operationId: string, periodStart: string) {
-  const [period] = await tx.select().from(payPeriods).where(and(eq(payPeriods.kind, 'regular'), eq(payPeriods.operationId, operationId), eq(payPeriods.startDate, periodStart)));
-  if (!period) return [];
-  return tx.select().from(payAdjustments).where(and(eq(payAdjustments.payPeriodId, period.id), eq(payAdjustments.status, 'confirmed')));
 }
 
 /** Claim details for Settlements lines, by line id. */

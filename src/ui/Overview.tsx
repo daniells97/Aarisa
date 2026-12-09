@@ -217,15 +217,11 @@ function Need({ item }: { item: NeedItem }) {
       body = t('ov.runReadyBody', { amount: f.money(item.payCents) });
       action = <Link className={buttonClass('primary', 'sm')} to="/payroll/$runId" params={{ runId: item.runId }}>{t('ov.review')}</Link>;
       break;
-    case 'run_blocked': {
-      title = t('ov.runBlocked', { range: rangeText(item, t, f), client: item.client });
-      const [kind, weeks] = item.reason.split(':');
-      body = kind === 'missing_report'
-        ? t('pay.blocker.missing_report', { weeks: (weeks ?? '').split(',').map((w) => f.date(w, { month: 'long', day: 'numeric' })).join(', ') })
-        : t(`pay.blocker.${kind}` as MessageKey, { count: weeks ?? '' });
-      action = <Link className={buttonClass('secondary', 'sm')} to="/payroll/$runId" params={{ runId: item.runId }}>{t('ov.open')}</Link>;
+    case 'to_pay':
+      title = t('ov.toPay', { count: item.count, client: item.client });
+      body = t('ov.toPayBody', { range: rangeText(item, t, f) });
+      action = <Link className={buttonClass('secondary', 'sm')} to="/payroll">{t('ov.open')}</Link>;
       break;
-    }
     case 'lost_day':
       title = t('ov.lostDay', { name: item.name, client: item.client });
       body = t('ov.lostDayBody', { bonus: f.money(item.bonusCents), packages: item.packages, margin: f.money(item.marginCents), count: item.count });

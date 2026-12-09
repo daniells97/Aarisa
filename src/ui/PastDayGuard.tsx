@@ -15,13 +15,13 @@ export function needsPastDayConfirm(date: string, today = todayLA()) {
 
 const CONTROL = 'button, input, select, textarea, [role="combobox"], [role="option"], [role="menuitem"], [contenteditable="true"]';
 
-export type DayPayroll = { crossed: boolean; run: { status: string; start: string; end: string } | null };
+export type DayPayroll = { crossed: boolean };
 
 /**
  * Wraps a day screen (any client). On a day 3 or more days back, the first touch on anything that changes it
  * asks to confirm; once confirmed the rest of that day goes freely until another day is opened
  * (client request, Dec 8 2026). Links (date arrows, client tabs) and anything marked data-past-ok never ask.
- * A day already in the weekly cross-check or in a payroll run asks once more, with a box to tick, whatever
+ * A day already in the weekly cross-check asks once more, with a box to tick, whatever
  * its age: a change there can move the exceptions and what people are paid.
  */
 export function PastDayGuard({ date, canEdit, client, payroll, children }: { date: string; canEdit: boolean; client: string; payroll: DayPayroll; children: ReactNode }) {
@@ -32,11 +32,9 @@ export function PastDayGuard({ date, canEdit, client, payroll, children }: { dat
   const [understood, setUnderstood] = useState(false);
   const pending = useRef<HTMLElement | null>(null);
   const old = needsPastDayConfirm(date);
-  // Approved or paid runs are locked by the server already; these are the ones still open to change.
-  const run = payroll.run && !['approved', 'paid'].includes(payroll.run.status) ? payroll.run : null;
-  const risky = payroll.crossed || !!run;
+  // Approved and paid days are locked by the server already.
+  const risky = payroll.crossed;
   const guarded = canEdit && (old || risky) && confirmedFor !== date;
-  const short = (d: string) => f.date(d, { month: 'short', day: 'numeric' });
   const day = f.date(date, { weekday: 'long', month: 'long', day: 'numeric' });
   const daysBack = Math.round((Date.parse(`${todayLA()}T12:00:00Z`) - Date.parse(`${date}T12:00:00Z`)) / 86_400_000);
 
@@ -84,7 +82,6 @@ export function PastDayGuard({ date, canEdit, client, payroll, children }: { dat
                 <strong>{t('past.riskyTitle')}</strong>
                 <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
                   {payroll.crossed && <li>{t('past.crossed', { client })}</li>}
-                  {run && <li>{t('past.inRun', { start: short(run.start), end: short(run.end) })}</li>}
                 </ul>
               </div>
             )}

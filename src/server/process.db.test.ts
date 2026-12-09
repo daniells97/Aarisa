@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createDriver } from './people';
 import { describe, expect, it } from 'vitest';
 import { addDays } from '~/domain/dates';
-import { actorAs, driverNamed, usualOnDay, withRollback } from '../../tests/helpers/db';
+import { actorAs, driverNamed, usualOnDay, withRollback, payDates } from '../../tests/helpers/db';
 import { confirmUsual, loadDay, markOffToday, setAssignment, setSortCodes, undoAssignment } from './daily';
 import { confirmUsualHovership, loadHovershipDay } from './hovership-day';
 import { createExtraJob } from './extra-jobs';
@@ -94,24 +94,24 @@ describe('a whole week, end to end', () => {
       }
       out.exceptionsAfter = (await loadTforceWeek(tx, owner, WEEK)).exceptions.filter((e: { status: string }) => e.status === 'open').length;
 
-      // 5. Payroll.
-      out.runs = await listRuns(tx, owner);
-      const tRun = await loadRun(tx, owner, `tforce-${WEEK}`).catch((e) => ({ error: String(e) }));
+      // 5. Payroll: the owner approves the week's days and pays them.
+      const T_RUN = await payDates(tx, owner, 'tforce', WEEK, addDays(WEEK, 6));
+      const tRun = await loadRun(tx, owner, T_RUN).catch((e) => ({ error: String(e) }));
       out.tforceRun = tRun;
-      out.loansForRun = await loansForRun(tx, owner, `tforce-${WEEK}`, '2027-04-06').catch((e) => String(e));
+      out.loansForRun = await loansForRun(tx, owner, T_RUN, '2027-04-06').catch((e) => String(e));
       out.loanId = loan;
-      const run = await loadRun(tx, owner, `tforce-${WEEK}`);
+      const run = await loadRun(tx, owner, T_RUN);
       const robertLine = run.lines.find((l: { name: string }) => l.name === 'Robert Arteaga');
       out.robertBefore = robertLine;
-      await deductLoan(tx, owner, { loanId: (loan as { id: string }).id, runId: `tforce-${WEEK}`, amountCents: 5000 });
-      const run2 = await loadRun(tx, owner, `tforce-${WEEK}`);
+      await deductLoan(tx, owner, { loanId: (loan as { id: string }).id, runId: T_RUN, amountCents: 5000 });
+      const run2 = await loadRun(tx, owner, T_RUN);
       out.robertAfter = run2.lines.find((l: { name: string }) => l.name === 'Robert Arteaga');
       out.runTotals = { status: run2.status, blockers: run2.blockers, totals: run2.totals };
-      await approveRun(tx, owner, `tforce-${WEEK}`, run2.totals.payCents);
-      await markRunPaid(tx, owner, `tforce-${WEEK}`);
-      const paid = await loadRun(tx, owner, `tforce-${WEEK}`);
+      await approveRun(tx, owner, T_RUN, run2.totals.payCents);
+      await markRunPaid(tx, owner, T_RUN);
+      const paid = await loadRun(tx, owner, T_RUN);
       out.paid = { status: paid.status, paidAt: paid.paidAt };
-      const file = await exportRun(tx, owner, `tforce-${WEEK}`);
+      const file = await exportRun(tx, owner, T_RUN);
       out.exportHead = file.csv.split('\r\n').slice(0, 3);
       out.exportRobert = file.csv.split('\r\n').find((l: string) => l.includes('Robert Arteaga'));
       // 6. Settlements: what T-Force owes for the week and the extra job.
@@ -141,8 +141,10 @@ describe('a whole week, end to end', () => {
       expect(lines).toContainEqual(expect.objectContaining({ operation: 'tforce', kind: 'weekly_statement', periodStart: WEEK, expectedCents: 4910 * 200, expectedDate: '2027-05-04' }));
       expect(lines).toContainEqual(expect.objectContaining({ operation: 'tforce', kind: 'extra_job', expectedCents: 7500 }));
       expect(out.history).toMatchObject({ tforcePieces: 4910, extraJobs: 1, loans: 1 });
-      const runs = (out.runs as { runs: { runId: string; status: string; payCents: number }[] }).runs;
-      expect(runs.find((r) => r.runId === `hovership-${WEEK}`)).toMatchObject({ status: 'ready', payCents: 1338900 });
+      // Hovership's two weeks, approved and ready to pay with spec §9's total.
+      const H_RUN = await payDates(tx, owner, 'hovership', WEEK, addDays(WEEK, 13));
+      const runs = (await listRuns(tx, owner)).runs;
+      expect(runs.find((r) => r.runId === H_RUN)).toMatchObject({ status: 'ready', payCents: 1338900 });
     }), 120_000);
   it('"didn\'t run today" keeps a driver code off that day: no exception, and confirming the usual drivers leaves it', () =>
     withRollback(async (tx) => {

@@ -14,6 +14,7 @@ export function blockerText(b: Blocker, t: T, f: F) {
 }
 
 export function rangeText(p: { start: string; end: string }, t: T, f: F) {
+  if (p.start === p.end) return f.date(p.start, { weekday: 'long', month: 'long', day: 'numeric' });
   return t('pay.range', { start: f.date(p.start, { month: 'long', day: 'numeric' }), end: f.date(p.end, { month: 'long', day: 'numeric' }) });
 }
 

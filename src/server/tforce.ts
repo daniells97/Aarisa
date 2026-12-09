@@ -9,7 +9,7 @@ import { audit, type AuditEntry } from './audit';
 import { assignNewDriver, assignRoute, markOffToday, moveToCode, type PayeeInput } from './daily';
 import { RuleError } from './errors';
 import { approvedDates } from './approvals';
-import { assertNotLocked, getOperation, lockedPeriodStarts, operationFor } from './ops';
+import { assertNotLocked, getOperation, allDaysPaid, operationFor } from './ops';
 import { payeeNameMaps, routeOwners } from './people';
 import { refreshWeeklyLines } from './settlements';
 import { importReport, type ImportProblems } from './imports';
@@ -243,7 +243,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
 
   const imports = await tx.select().from(reportImports).where(and(eq(reportImports.operationId, op.id), lte(reportImports.periodStart, end), gte(reportImports.periodEnd, start))).orderBy(desc(reportImports.createdAt));
   const [lastImport] = await tx.select().from(reportImports).where(and(eq(reportImports.operationId, op.id), inArray(reportImports.status, ['done', 'partial']))).orderBy(desc(reportImports.receivedAt)).limit(1);
-  const locked = (await lockedPeriodStarts(tx, op.id, start, end)).has(start);
+  const locked = await allDaysPaid(tx, op.id, start, end);
   const open = exRows.filter((e) => e.status === 'open');
   // For open pieces exceptions: what was reported, the route's usual pieces and the rates, so the owner can
   // decide what to pay and what to claim. Client rates only for roles that see money (rule 9).

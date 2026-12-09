@@ -11,7 +11,7 @@ import { RuleError } from './errors';
 import { adjustmentsByExecution, setManualBonus } from './adjustments';
 import { payeeIdsByKey } from './executions';
 import { importReport, type ImportProblems, type UnknownDetails } from './imports';
-import { assertNotLocked, lockedPeriodStarts, operationFor } from './ops';
+import { assertNotLocked, allDaysPaid, operationFor } from './ops';
 import { driverProfiles } from './people';
 import { otherRevenueTotal, revenueToReview, zoneOptions } from './revenue';
 import { valuationContext, type ValuationContext } from './valuation';
@@ -102,7 +102,7 @@ export async function loadHovershipWeek(tx: Tx, actor: Actor, start: string, ope
   const weekCodes = openCodes.filter((e) => (e.details as UnknownDetails).rows.some((r) => r.date >= start && r.date <= end));
 
   const period = periodFor(op.cycleAnchor, op.payCycle, start);
-  const locked = (await lockedPeriodStarts(tx, op.id, period.start, period.end)).has(period.start);
+  const locked = await allDaysPaid(tx, op.id, start, end);
   // Money fields become null for roles without money.view (rule 9: enforced here, not in the UI).
   const hide = <T extends object, K extends keyof T>(o: T, keys: K[]): Omit<T, K> & { [P in K]: T[P] | null } =>
     (showMoney ? o : { ...o, ...Object.fromEntries(keys.map((k) => [k, null])) }) as Omit<T, K> & { [P in K]: T[P] | null };

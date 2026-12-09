@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { SpecialRunForm } from '~/ui/SpecialRunForm';
+import { PaymentForm } from '~/ui/PaymentForm';
 import { useT } from '~/i18n';
 import { getRuns } from '~/server/payroll-fns';
 import { Button, PageHead, Panel, Pill, WarningDiamond, useFormat } from '~/ui';
@@ -16,7 +16,7 @@ function PayrollList() {
   const t = useT();
   const opName = useClientName();
   const f = useFormat();
-  const { runs, canSpecial } = Route.useLoaderData();
+  const { runs, operations, canCreate } = Route.useLoaderData();
   const [creating, setCreating] = useState(false);
   const open = runs.filter((r) => r.status !== 'approved' && r.status !== 'paid');
   const closed = runs.filter((r) => r.status === 'approved' || r.status === 'paid');
@@ -24,13 +24,14 @@ function PayrollList() {
     <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
       {items.map((r) => {
         const range = rangeText(r.period, t, f);
+        const earlier = r.paidDays.first && r.paidDays.first < r.period.start;
         return (
           <li key={r.runId} className="run-row">
             <div style={{ flex: 1, minWidth: 200 }}>
               <Link to="/payroll/$runId" params={{ runId: r.runId }} aria-label={t('pay.open.run', { range })} className="run-link">
                 <strong>{opName(r.operation)}</strong> <span className="muted">{range}</span>
               </Link>
-              {r.special && <span className="sub"><Pill tone="contractor">{r.special.forOne ? t('pay.special.forOne', { name: r.special.payeeName ?? '' }) : t('pay.special.label')}</Pill> {r.special.reason}</span>}
+              {!r.legacy && <span className="sub">{t('pay.daysPaid', { count: r.paidDays.count })}{earlier ? ` · ${t('pay.fromEarlier', { date: f.date(r.paidDays.first!, { month: 'short', day: 'numeric' }) })}` : ''}</span>}
               {r.blockers.length > 0 && r.status === 'draft' && (
                 <span className="sub row" style={{ gap: 6 }}><WarningDiamond size={16} />{blockerText(r.blockers[0]!, t, f)}</span>
               )}
@@ -46,8 +47,24 @@ function PayrollList() {
   return (
     <>
       <PageHead title={t('pay.title')} lead={t('pay.lead')}
-        actions={canSpecial && <Button onClick={() => setCreating(true)}>{t('pay.special.create')}</Button>} />
-      {creating && <SpecialRunForm onClose={() => setCreating(false)} />}
+        actions={canCreate && <Button variant="primary" onClick={() => setCreating(true)}>{t('pm.create')}</Button>} />
+      {creating && <PaymentForm operations={operations} onClose={() => setCreating(false)} />}
+      <Panel title={t('pay.toPayTitle')} id="to-pay">
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {operations.map((o) => (
+            <li key={o.code} className="run-row">
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <strong>{o.name}</strong>
+                <span className="sub">{o.unpaid
+                  ? t('pm.unpaid', { count: o.unpaid.count, range: rangeText({ start: o.unpaid.first, end: o.unpaid.last }, t, f) })
+                  : t('pm.noneApproved')}</span>
+              </div>
+              {o.openRunId && <Link to="/payroll/$runId" params={{ runId: o.openRunId }}>{t('pm.openIt')}</Link>}
+            </li>
+          ))}
+        </ul>
+        <p className="panel-body muted" style={{ margin: 0, fontSize: 14 }}>{t('pay.approveWhere')}</p>
+      </Panel>
       <Panel title={t('pay.open')} id="open">
         {list(open)}
       </Panel>

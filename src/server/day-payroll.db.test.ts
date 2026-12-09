@@ -7,6 +7,6 @@ describe('day already checked or in payroll', () => {
     withRollback(async (tx) => {
       const tf = await getOperation(tx, 'tforce');
       expect((await dayPayrollState(tx, tf, '2026-06-16')).crossed).toBe(true); // seeded T-Force report, week of June 15
-      expect(await dayPayrollState(tx, tf, '2027-01-05')).toEqual({ crossed: false, run: null });
+      expect(await dayPayrollState(tx, tf, '2027-01-05')).toEqual({ crossed: false });
     }));
 });

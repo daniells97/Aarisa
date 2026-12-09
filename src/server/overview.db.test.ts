@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { HOVERSHIP_CSV, actorAs, clearHovership, withRollback } from '../../tests/helpers/db';
+import { HOVERSHIP_CSV, actorAs, clearHovership, withRollback, payDates } from '../../tests/helpers/db';
+import { approveDays } from './approvals';
+import { deletePayment } from './payroll';
+import { users } from '~/db/schema';
 import { operations } from '~/db/schema';
 import { importHovership } from './hovership';
 import { getOperation } from './ops';
@@ -10,11 +13,21 @@ describe('overview (server)', () => {
     withRollback(async (tx) => {
       await clearHovership(tx);
       await importHovership(tx, actorAs('owner'), { fileName: 'f.csv', text: HOVERSHIP_CSV });
-      const o = await loadOverview(tx, actorAs('owner'), '2026-06-22', { week: '2026-06-15' });
+      const [u] = await tx.insert(users).values({ zitadelSub: 'test:ov-owner', name: 'Owner O', email: 'ov@test', role: 'owner' }).returning();
+      const owner = actorAs('owner', u!.id);
+      const hsNeeds = async () => (await loadOverview(tx, owner, '2026-06-22', { week: '2026-06-15' })).needs
+        .filter((n) => 'operation' in n && n.operation === 'hovership' && n.kind !== 'late_payment').map((n) => n.kind);
+      expect(await hsNeeds()).toEqual(['lost_day']);
+      // Approved days waiting to be paid, then a payment ready to approve.
+      await approveDays(tx, owner, { operation: 'hovership', from: '2026-06-15', to: '2026-06-21' });
+      expect(await hsNeeds()).toEqual(['to_pay', 'lost_day']);
+      const runId = await payDates(tx, owner, 'hovership', '2026-06-15', '2026-06-21');
+      expect(await hsNeeds()).toEqual(['run_ready', 'lost_day']);
+      await deletePayment(tx, owner, runId);
+      const o = await loadOverview(tx, owner, '2026-06-22', { week: '2026-06-15' });
       const hov = o.ops.find((x) => x.code === 'hovership')!;
       expect(hov).toMatchObject({ units: 2_553, routeDays: 51, profitCents: 1_222_50, revenueCents: 7_792_00 + 775_00 });
       expect(o.figures.profitCents).toBe(1_222_50);
-      expect(o.needs.filter((n) => 'operation' in n && n.operation === 'hovership' && n.kind !== 'late_payment').map((n) => n.kind)).toEqual(['run_ready', 'lost_day']);
       expect(o.perDay.reduce((s, d) => s + (d.byOp.hovership ?? 0), 0)).toBe(2_553);
       expect(o.ops.find((x) => x.code === 'tforce')!.units).toBe(4_910); // seeded T-Force report for the same week
       expect(o.figures.packages).toBe(2_553 + 4_910);

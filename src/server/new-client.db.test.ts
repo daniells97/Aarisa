@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { routes, serviceTypes, settlementLines } from '~/db/schema';
 import { ForbiddenError } from './actor';
-import { actorAs, driverNamed, withRollback } from '../../tests/helpers/db';
+import { actorAs, driverNamed, withRollback, payDates } from '../../tests/helpers/db';
 import { createClientWithContract, saveLayout } from './clients';
 import { setAssignment } from './daily';
 import { importReport } from './imports';
@@ -49,7 +49,7 @@ describe('a new client, end to end, without code', () => {
     const week = await loadTforceWeek(tx, owner, '2027-02-01', operation);
     expect(week.summary).toMatchObject({ pieces: 230, routeDays: 2, matched: 2 });
 
-    const run = await loadRun(tx, owner, `${operation}-2027-02-01`);
+    const run = await loadRun(tx, owner, await payDates(tx, owner, operation, '2027-02-01', '2027-02-07'));
     expect(run.totals).toMatchObject({ drivers: 2, routeDays: 2, packages: 230, payCents: 230 * 160, revenueCents: 230 * 210 });
     expect(run.status).toBe('ready');
     const op = await getOperation(tx, operation);

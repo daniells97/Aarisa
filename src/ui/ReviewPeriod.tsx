@@ -10,7 +10,7 @@ type Mode = 'week' | 'range' | 'period';
 /**
  * What to review (client request, Dec 9 2026): a week, any range of dates (one day = same From and To), or the client's pay
  * period. Week opens the weekly check; the others open the review by dates with one column per date.
- * Approving payroll is separate (Payroll, where a special payment can cover any dates).
+ * Paying is separate: Payroll pays the approved days of the dates the owner picks.
  */
 export function ReviewPeriod({ client, mode, from, to }: { client: string; mode: Mode; from: string; to?: string }) {
   const t = useT();
