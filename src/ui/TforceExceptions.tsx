@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouteContext, useRouter } from '@tanstack/react-router';
+import { dayTabs } from './DayTabs';
 import { useT, type MessageKey } from '~/i18n';
 import type { getTforceWeek } from '~/server/tforce-fns';
-import { resolveException, resolveNoPieces } from '~/server/tforce-fns';
+import { notWrongCode, resolveException, resolveNoPieces } from '~/server/tforce-fns';
 import { Button } from './Button';
 import { RoutePlate } from './RoutePlate';
 import { WarningDiamond } from './WarningDiamond';
@@ -34,6 +35,10 @@ export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; we
   const toast = useToast();
   const [assigning, setAssigning] = useState(false);
   const [piecesForm, setPiecesForm] = useState<'pay_other' | 'ask_client' | null>(null);
+  const [notOursForm, setNotOursForm] = useState(false);
+  const [note, setNote] = useState('');
+  const { session } = useRouteContext({ from: '/_app' });
+  const dayOp = dayTabs(session.operations).find((x) => x.code === week.operation.code)?.op;
   const [payee, setPayee] = useState('');
   const [busy, setBusy] = useState(false);
   const day = f.date(ex.date, { weekday: 'long' });
@@ -91,13 +96,27 @@ export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; we
           <p style={{ margin: '6px 0 0', color: 'var(--ink-3)' }}>{body}</p>
         </div>
       </div>
-      {can && !assigning && !piecesForm && pair && (
+      {notOursForm && (
+        <form className="stack ex-actions" onSubmit={(e) => { e.preventDefault(); void resolve({ action: 'not_ours', note: note.trim() || null }, 'wk.resolved.not_ours'); }}>
+          <TextField label={t('wk.notOursNote', { client: week.operation.name })} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} hint={t('wk.notOursNoteHint')} />
+          <div className="row">
+            <Button type="submit" variant="primary" disabled={busy}>{t('wk.notOursSave')}</Button>
+            <Button onClick={() => setNotOursForm(false)}>{t('common.cancel')}</Button>
+          </div>
+        </form>
+      )}
+      <Link className="ex-daylink" to="/tforce/today" search={(dayOp ? { date: ex.date, op: dayOp } : { date: ex.date }) as never}>{t('wk.openDay', { day: dayShort })}</Link>
+      {can && !assigning && !piecesForm && !notOursForm && pair && (
         <div className="row ex-actions">
           <Button variant="primary" disabled={busy} onClick={() => resolve({ action: 'move', toRouteId: pair.routeId }, 'wk.resolved.moved')}>{t('wk.moveTo', { driver: ex.payee ?? '', to: pair.route })}</Button>
-          <Button disabled={busy} onClick={onSplit}>{t('wk.notSame')}</Button>
+          <Button disabled={busy} onClick={async () => {
+            onSplit?.();
+            setBusy(true);
+            try { const res = await notWrongCode({ data: { exceptionId: ex.id } }); if (!res.ok) toast(t(`error.${res.code}` as MessageKey)); await router.invalidate(); } finally { setBusy(false); }
+          }}>{t('wk.notSame')}</Button>
         </div>
       )}
-      {can && !assigning && !piecesForm && !pair && (
+      {can && !assigning && !piecesForm && !notOursForm && !pair && (
         <div className="row ex-actions">
           {ex.type === 'unconfirmed' && ex.payeeRef && <>
             <Button variant="primary" disabled={busy} onClick={() => resolve({ action: 'assign', payee: ex.payeeRef!.driverId ? { driverId: ex.payeeRef!.driverId } : { contractorId: ex.payeeRef!.contractorId! } }, 'wk.resolved.confirmed')}>{t('wk.confirmDriver', { driver: ex.payee ?? '' })}</Button>
@@ -108,14 +127,15 @@ export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; we
           ))}
           {(ex.type === 'unknown_name' || ex.type === 'no_driver') && <>
             <Button variant="primary" onClick={() => setAssigning(true)}>{t('wk.assign')}</Button>
-            <Button disabled={busy} onClick={() => resolve({ action: 'not_ours' }, 'wk.resolved.not_ours')}>{t('wk.notOurs')}</Button>
+            {ex.type === 'unknown_name' && ex.rawName && <Button disabled={busy} onClick={() => resolve({ action: 'new_driver', fullName: ex.rawName! }, 'wk.resolved.new_driver')}>{t('wk.newDriver', { name: ex.rawName })}</Button>}
+            <Button disabled={busy} onClick={() => setNotOursForm(true)}>{t('wk.notOurs')}</Button>
           </>}
           {ex.type === 'low_pieces' && <Button disabled={busy} onClick={() => resolve({ action: 'pay_as_reported' }, 'wk.resolved.pay_as_reported')}>{t('wk.payAsReported')}</Button>}
           {(ex.type === 'low_pieces' || ex.type === 'no_pieces') && <>
             {week.canPayOther && ex.basis?.hasPayee && <Button disabled={busy} onClick={() => setPiecesForm('pay_other')}>{t('wk.payOther')}</Button>}
             <Button disabled={busy} onClick={() => setPiecesForm('ask_client')}>{t('wk.askClient', { client: week.operation.name })}</Button>
           </>}
-          {ex.type === 'no_pieces' && <Button disabled={busy} onClick={() => resolve({ action: 'not_ours' }, 'wk.resolved.not_ours')}>{t('wk.notOurs')}</Button>}
+          {ex.type === 'no_pieces' && <Button disabled={busy} onClick={() => resolve({ action: 'didnt_run' }, 'wk.resolved.didnt_run')}>{t('wk.didntRun')}</Button>}
         </div>
       )}
       {piecesForm && ex.basis && (
@@ -233,7 +253,7 @@ export function ResolvedList({ items }: { items: Ex[] }) {
       <summary>{t('wk.resolvedTitle')} ({items.length})</summary>
       <ul>
         {items.map((e) => (
-          <li key={e.id}><RoutePlate code={e.route} size="sm" /> {f.date(e.date, { weekday: 'short', month: 'short', day: 'numeric' })}: {e.resolution ? t(`wk.resolved.${e.resolution}` as MessageKey) : ''}</li>
+          <li key={e.id}><RoutePlate code={e.route} size="sm" /> {f.date(e.date, { weekday: 'short', month: 'short', day: 'numeric' })}: {e.didntRun ? t('wk.resolved.didnt_run') : e.newDriver ? t('wk.resolved.newDriverNamed', { name: e.newDriver }) : e.resolution ? t(`wk.resolved.${e.resolution}` as MessageKey) : ''}{e.note ? ` · ${e.note}` : ''}</li>
         ))}
       </ul>
     </details>

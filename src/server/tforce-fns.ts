@@ -9,7 +9,7 @@ import { loadReviewSummary } from './reviews';
 import { overviewOrder } from './overview';
 import { listOperations } from './ops';
 import { latestHovershipWeek } from './hovership';
-import { importTforce, latestTforceWeek, loadTforceWeek, resolveNoPiecesWeek, resolveTforceException } from './tforce';
+import { markNotWrongCode, importTforce, latestTforceWeek, loadTforceWeek, resolveNoPiecesWeek, resolveTforceException } from './tforce';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const uuid = z.string().uuid();
@@ -48,13 +48,19 @@ export const uploadTforceReport = createServerFn({ method: 'POST' })
   .validator(z.object({ fileName: z.string().max(200), text: z.string().max(7_000_000), columnOverride: z.record(uuid, z.string().max(100)).optional(), operation, xlsx: z.boolean().optional() }))
   .handler(({ data }) => run('reports.import', (tx, actor) => importTforce(tx, actor, fromExcel(data))));
 
+export const notWrongCode = createServerFn({ method: 'POST' })
+  .validator(z.object({ exceptionId: uuid }))
+  .handler(({ data }) => run('exceptions.clear', (tx, actor) => markNotWrongCode(tx, actor, data.exceptionId)));
+
 export const resolveException = createServerFn({ method: 'POST' })
   .validator(z.object({
     exceptionId: uuid,
     resolution: z.discriminatedUnion('action', [
       z.object({ action: z.literal('assign'), payee: z.union([z.object({ driverId: uuid }), z.object({ contractorId: uuid })]) }),
-      z.object({ action: z.literal('not_ours') }),
+      z.object({ action: z.literal('not_ours'), note: z.string().max(300).nullable().optional() }),
       z.object({ action: z.literal('move'), toRouteId: uuid }),
+      z.object({ action: z.literal('didnt_run') }),
+      z.object({ action: z.literal('new_driver'), fullName: z.string().trim().min(2).max(80) }),
       z.object({ action: z.literal('pay_as_reported') }),
       z.object({ action: z.literal('pay_other'), payQuantity: z.number().int().min(0).max(100_000) }),
       z.object({

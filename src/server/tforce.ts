@@ -6,7 +6,7 @@ import { can } from '~/domain/permissions';
 import { crossCheck, pieceGrid, type CheckException, type ListEntry, type Payee, type ReportRow } from '~/domain/tforce';
 import { assertCan, type Actor } from './actor';
 import { audit, type AuditEntry } from './audit';
-import { assignRoute, moveToCode, type PayeeInput } from './daily';
+import { assignNewDriver, assignRoute, markOffToday, moveToCode, type PayeeInput } from './daily';
 import { RuleError } from './errors';
 import { assertNotLocked, getOperation, lockedPeriodStarts, operationFor } from './ops';
 import { payeeNameMaps, routeOwners } from './people';
@@ -88,6 +88,18 @@ function detailsOf(e: CheckException) {
   }
 }
 
+/**
+ * "They're separate": a person on a code the client didn't report and a reported code with nobody on it are not
+ * a wrong driver code. Saved on the exception so the pair isn't suggested again, on any screen.
+ */
+export async function markNotWrongCode(tx: Tx, actor: Actor, exceptionId: string) {
+  assertCan(actor, 'exceptions.clear');
+  const [ex] = await tx.select().from(exceptions).where(eq(exceptions.id, exceptionId));
+  if (!ex || ex.type !== 'no_pieces') throw new RuleError('not_found');
+  const [after] = await tx.update(exceptions).set({ details: { ...(ex.details as object), separate: true } }).where(eq(exceptions.id, ex.id)).returning();
+  await audit(tx, { table: 'exceptions', recordId: ex.id, action: 'update', before: ex, after, userId: actor.userId, source: actor.source });
+}
+
 /** Re-check the week of `date` if T-Force already reported it (called after daily-list changes). */
 export async function recheckForDate(tx: Tx, actor: Actor, date: string, operation?: string) {
   const op = await operationFor(tx, operation, 'daily_list');
@@ -97,9 +109,13 @@ export async function recheckForDate(tx: Tx, actor: Actor, date: string, operati
 
 export type Resolution =
   | { action: 'assign'; payee: Exclude<PayeeInput, null> }
-  | { action: 'not_ours' }
+  | { action: 'not_ours'; note?: string | null }
   // Wrong driver code: the person on this code drove the one the client reported with nobody on it.
   | { action: 'move'; toRouteId: string }
+  // The person on the list didn't go out: the day is marked "didn't run" on the daily list too.
+  | { action: 'didnt_run' }
+  // The name on the list is someone new: create them (to finish setting up later) and put them on the code.
+  | { action: 'new_driver'; fullName: string }
   | { action: 'pay_as_reported' }
   // The owner sets what the payee is paid for the day instead of what the client reported.
   | { action: 'pay_other'; payQuantity: number }
@@ -108,9 +124,9 @@ export type Resolution =
 
 const ALLOWED: Record<string, Resolution['action'][]> = {
   no_driver: ['assign', 'not_ours'],
-  unknown_name: ['assign', 'not_ours'],
+  unknown_name: ['assign', 'not_ours', 'new_driver'],
   low_pieces: ['pay_as_reported', 'pay_other', 'ask_client'],
-  no_pieces: ['pay_other', 'ask_client', 'not_ours', 'move'],
+  no_pieces: ['pay_other', 'ask_client', 'not_ours', 'move', 'didnt_run'],
   unconfirmed: ['assign'],
 };
 
@@ -133,6 +149,21 @@ export async function resolveTforceException(tx: Tx, actor: Actor, exceptionId: 
       return after!;
     }
     throw new RuleError('still_open');
+  }
+
+  if (r.action === 'didnt_run' || r.action === 'new_driver') {
+    // Fixed at the source, the daily list; the re-check closes the exception, which keeps what was decided.
+    if (r.action === 'didnt_run') await markOffToday(tx, actor, { date: ex.date, routeId: ex.routeId! });
+    else await assignNewDriver(tx, actor, { date: ex.date, routeId: ex.routeId!, fullName: r.fullName.trim() });
+    await runWeeklyCheck(tx, actor, op.code, ex.periodStart);
+    const [closed] = await tx.select().from(exceptions).where(eq(exceptions.id, ex.id));
+    if (closed!.status !== 'resolved') throw new RuleError('still_open');
+    const [after] = await tx.update(exceptions).set({
+      resolution: r.action === 'didnt_run' ? 'not_ours' : 'assigned_driver', resolvedBy: actor.userId,
+      details: { ...(ex.details as object), ...(r.action === 'didnt_run' ? { didntRun: true } : { newDriver: r.fullName.trim() }) },
+    }).where(eq(exceptions.id, ex.id)).returning();
+    await audit(tx, { table: 'exceptions', recordId: ex.id, action: 'update', before: closed, after, userId: actor.userId, source: actor.source });
+    return after!;
   }
 
   if (r.action === 'move') {
@@ -163,6 +194,8 @@ export async function resolveTforceException(tx: Tx, actor: Actor, exceptionId: 
     }
   }
   // Not Aarisa's route: the execution has no payee (no driver or an unknown name), so nobody is paid for it.
+  // A note says what to tell the client (no money involved, so it isn't a claim in Settlements).
+  if (r.action === 'not_ours' && r.note?.trim()) extra.note = r.note.trim();
   const resolution = r.action;
   const [after] = await tx.update(exceptions).set({
     status: 'resolved', resolution, resolvedBy: actor.userId, resolvedAt: new Date(),
@@ -229,7 +262,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
   const pairOf = new Map<string, { noDriverId: string; route: string; routeId: string; pieces: number }[]>();
   const pairedWith = new Map<string, string>();
   for (const d of days) {
-    const np = open.filter((e) => e.date === d && e.type === 'no_pieces');
+    const np = open.filter((e) => e.date === d && e.type === 'no_pieces' && !(e.details as { separate?: boolean })?.separate);
     const nd = open.filter((e) => e.date === d && e.type === 'no_driver');
     if (!np.length || !nd.length) continue;
     const offers = nd.map((e) => ({ noDriverId: e.id, route: codeOf.get(e.routeId!) ?? '', routeId: e.routeId!, pieces: (e.details as { pieces?: number })?.pieces ?? 0 }));
@@ -254,7 +287,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
       matched: records.filter((w) => (w.driverId || w.contractorId) && !flagged.has(`${codeOf.get(w.routeId!)}|${w.date}`)).length,
       contractorRouteDays: records.filter((w) => w.contractorId).length,
       contractorRoutes: [...new Set(records.filter((w) => w.contractorId).map((w) => codeOf.get(w.routeId!)!))].sort(),
-      open: open.length,
+      open: open.length - pairedWith.size,
     },
     dailyTotals: shownDays.map((d) => report.filter((r) => r.date === d).reduce((s, r) => s + r.pieces, 0)),
     grid,
@@ -270,6 +303,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
         payeeRef: d.payee ?? null,
         listOff: listStatus.get(`${e.routeId}|${e.date}`) === 'off',
         moveTo: pairOf.get(e.id) ?? [], pairedWith: pairedWith.get(e.id) ?? null,
+        didntRun: !!(e.details as { didntRun?: boolean })?.didntRun, newDriver: (e.details as { newDriver?: string })?.newDriver ?? null,
       };
     }),
     options: {
@@ -297,6 +331,6 @@ export async function resolveNoPiecesWeek(tx: Tx, actor: Actor, start: string, o
   const op = await operationFor(tx, operation, 'daily_list');
   const open = await tx.select({ id: exceptions.id }).from(exceptions)
     .where(and(eq(exceptions.operationId, op.id), eq(exceptions.periodStart, start), eq(exceptions.status, 'open'), eq(exceptions.type, 'no_pieces')));
-  for (const e of open) await resolveTforceException(tx, actor, e.id, { action: 'not_ours' });
+  for (const e of open) await resolveTforceException(tx, actor, e.id, { action: 'didnt_run' });
   return open.length;
 }

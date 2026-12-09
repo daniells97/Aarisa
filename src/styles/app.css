@@ -624,3 +624,8 @@ li.new-record { background: var(--brand-tint); display: flex; flex-direction: co
 /* Weekly check grid: the week total stays in view while the days scroll beside the exceptions panel. */
 .grid-table th:last-child, .grid-table td:last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
 .grid-table tfoot td:last-child, .grid-table tfoot th:last-child { background: var(--surface); }
+
+/* A highlighted number in the weekly grid opens that difference. */
+.grid-table .cell-btn { all: unset; cursor: pointer; display: inline-block; min-width: 100%; min-height: 28px; text-align: right; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.grid-table .cell-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+.ex-daylink { display: inline-block; margin-top: 8px; font-size: 14px; }

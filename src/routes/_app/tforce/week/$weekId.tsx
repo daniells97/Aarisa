@@ -6,6 +6,7 @@ import { addDays, weekStart } from '~/domain/dates';
 import { getTforceWeek, uploadTforceReport } from '~/server/tforce-fns';
 import type { ImportOutcome } from '~/server/imports';
 import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
+import { Dialog } from '~/ui/Dialog';
 import { ReviewTabs } from '~/ui/ReviewTabs';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 import { ExceptionList, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
@@ -71,7 +72,7 @@ function WeeklyCheck() {
     </Button>
   );
 
-  const approveReason = open.length ? (open.length === 1 ? t('wk.clearFirstOne') : t('wk.clearFirst', { count: open.length })) : undefined;
+  const approveReason = open.length ? (week.summary.open === 1 ? t('wk.clearFirstOne') : t('wk.clearFirst', { count: week.summary.open })) : undefined;
   return (
     <>
       <PageHead title={t('wk.title')} lead={hasReport ? t('wk.lead', { range, client: week.operation.name }) : t('wk.leadWaiting', { range, client: week.operation.name })}
@@ -125,12 +126,12 @@ function WeeklyCheck() {
             { label: t('wk.piecesInReport'), value: f.number(week.summary.pieces), note: t('wk.routesDays', { routes: week.summary.routes, days: week.summary.routeDays }) },
             { label: t('wk.matched'), value: t('wk.matchedValue', { n: week.summary.matched, total: week.summary.routeDays }), note: t('wk.fromLists') },
             { label: t('wk.contractorDays'), value: f.number(week.summary.contractorRouteDays), note: week.summary.contractorRoutes.length ? t('wk.routesList', { routes: week.summary.contractorRoutes.join(', ') }) : undefined },
-            { label: t('wk.exceptions'), value: <span className="row" style={{ gap: 8 }}>{open.length > 0 && <WarningDiamond size={26} />}{open.length}</span>, note: open.length ? t('wk.payrollWaits') : t('wk.allClear') },
+            { label: t('wk.exceptions'), value: <span className="row" style={{ gap: 8 }}>{open.length > 0 && <WarningDiamond size={26} />}{week.summary.open}</span>, note: open.length ? t('wk.payrollWaits') : t('wk.allClear') },
           ]} />
         </Panel>
         <div className="week-layout">
           <Grid week={week} />
-          <Panel title={t('wk.exceptions')} id="exceptions" aside={open.length > 0 && <span className="muted">{t('wk.openCount', { count: open.length })}</span>}>
+          <Panel title={t('wk.exceptions')} id="exceptions" aside={open.length > 0 && <span className="muted">{t('wk.openCount', { count: week.summary.open })}</span>}>
             {open.length === 0 ? <p className="panel-body muted" style={{ margin: 0 }}>{t('wk.noExceptions')}</p> : (
               <><NoPiecesBulk week={week} /><ExceptionList items={open} week={week} /></>
             )}
@@ -144,6 +145,11 @@ function WeeklyCheck() {
 }
 
 function Grid({ week }: { week: Week }) {
+  // A highlighted number opens that difference with its solutions (client request, Dec 9 2026).
+  const [detail, setDetail] = useState<{ route: string; date: string } | null>(null);
+  const here = detail ? week.exceptions.filter((e) => e.status === 'open' && e.route === detail.route && e.date === detail.date) : [];
+  // The reported code of a "wrong driver code" pair is shown through the card that holds both.
+  const shown = here.flatMap((e) => (e.pairedWith ? week.exceptions.filter((x) => x.id === e.pairedWith) : [e]));
   const t = useT();
   const f = useFormat();
   return (
@@ -166,7 +172,11 @@ function Grid({ week }: { week: Week }) {
                   <td>{g.missingDay ? t('wk.missingDay', { day: f.date(g.missingDay, { weekday: 'long' }) }) : g.driver ?? (g.drivers > 1 ? t('wk.twoDrivers', { n: g.drivers }) : '–')}</td>
                   {g.cells.map((c, i) => (
                     <td key={i} className={`cell${c == null ? ' empty' : ''}${g.flags[i] ? ' flag' : ''}`}>
-                      {c == null ? '–' : f.number(c)}{g.flags[i] && <span className="visually-hidden"> ({t('wk.flagged')})</span>}
+                      {g.flags[i]
+                        ? <button type="button" className="cell-btn" title={t('wk.cellHint')} onClick={() => setDetail({ route: g.route, date: week.days[i]! })}>
+                            {c == null ? '–' : f.number(c)}<span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>
+                          </button>
+                        : c == null ? '–' : f.number(c)}
                     </td>
                   ))}
                   <td className="cell"><strong>{f.number(g.total)}</strong></td>
@@ -181,6 +191,11 @@ function Grid({ week }: { week: Week }) {
           </tbody>
         </table>
       </div>
+      {detail && (
+        <Dialog open onClose={() => setDetail(null)} title={t('wk.cellTitle', { route: detail.route, day: f.date(detail.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}>
+          {shown.length ? <ExceptionList items={shown} week={week} /> : <p style={{ margin: 0 }}>{t('wk.cellNone')}</p>}
+        </Dialog>
+      )}
     </Panel>
   );
 }
