@@ -948,6 +948,7 @@ export const en = {
   "error.day_approved": "That day is approved. Take the approval back (Reports and review) to change it.",
   "error.open_exceptions": "There are open differences in those dates.",
   "error.missing_report": "The client's report is missing for some of those dates.",
+  "rp.oneDayHint": "For a single day, leave “To” empty or use the same date.",
   "wk.ex.no_driver": "{day}, no driver",
   "wk.ex.no_driver.body": "{pieces} pieces were delivered and nobody is on the daily list.",
   "wk.ex.low_pieces": "{day}, {pieces} pieces",

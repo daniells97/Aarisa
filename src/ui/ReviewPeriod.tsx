@@ -5,10 +5,10 @@ import { weekStart } from '~/domain/dates';
 import { periodFor } from '~/domain/periods';
 import { Button } from './Button';
 
-type Mode = 'week' | 'day' | 'range' | 'period';
+type Mode = 'week' | 'range' | 'period';
 
 /**
- * What to review (client request, Dec 9 2026): a week, one day, any range of dates, or the client's pay
+ * What to review (client request, Dec 9 2026): a week, any range of dates (one day = same From and To), or the client's pay
  * period. Week opens the weekly check; the others open the review by dates with one column per date.
  * Approving payroll is separate (Payroll, where a special payment can cover any dates).
  */
@@ -19,7 +19,6 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
   const ops = session.operations;
   const op = ops.find((o) => o.code === client) ?? ops[0];
   const [open, setOpen] = useState<Mode>(mode);
-  const [day, setDay] = useState(mode === 'day' ? from : '');
   const [rFrom, setRFrom] = useState(mode === 'range' ? from : '');
   const [rTo, setRTo] = useState(mode === 'range' ? to ?? '' : '');
   if (!op) return null;
@@ -37,22 +36,15 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
     <div className="review-period stack" style={{ gap: 10 }}>
       <nav className="seg" aria-label={t('rp.label')}>
         <button type="button" aria-pressed={mode === 'week'} onClick={() => void goWeek()}>{t('rp.week')}</button>
-        <button type="button" aria-pressed={open === 'day'} onClick={() => setOpen('day')}>{t('rp.day')}</button>
         <button type="button" aria-pressed={open === 'range'} onClick={() => setOpen('range')}>{t('rp.range')}</button>
         {op.payCycle !== 'weekly' && <button type="button" aria-pressed={mode === 'period'} onClick={() => void goDates(period.start, period.end)}>{t('rp.period')}</button>}
       </nav>
-      {open === 'day' && (
-        <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
-          <div className="field"><label htmlFor="rp-day">{t('pd.oneDay')}</label>
-            <input id="rp-day" type="date" className="input" value={day} onChange={(e) => { setDay(e.target.value); if (e.target.value) void goDates(e.target.value, e.target.value); }} />
-          </div>
-        </div>
-      )}
       {open === 'range' && (
         <form className="row" style={{ alignItems: 'flex-end', gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (rFrom) void goDates(rFrom, rTo || rFrom); }}>
           <div className="field"><label htmlFor="rp-from">{t('pd.from')}</label><input id="rp-from" type="date" className="input" required value={rFrom} onChange={(e) => setRFrom(e.target.value)} /></div>
           <div className="field"><label htmlFor="rp-to">{t('pd.to')}</label><input id="rp-to" type="date" className="input" value={rTo} min={rFrom || undefined} onChange={(e) => setRTo(e.target.value)} /></div>
           <Button type="submit" variant="primary">{t('pd.applyRange')}</Button>
+          <span className="muted" style={{ fontSize: 13.5, paddingBottom: 10 }}>{t('rp.oneDayHint')}</span>
         </form>
       )}
     </div>

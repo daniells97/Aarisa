@@ -950,6 +950,7 @@ export const es: Record<MessageKey, string> = {
   "error.day_approved": "Ese día ya está aprobado. Quita la aprobación (Reportes y revisión) para cambiarlo.",
   "error.open_exceptions": "Hay diferencias abiertas en esas fechas.",
   "error.missing_report": "Falta el reporte del cliente para algunas de esas fechas.",
+  "rp.oneDayHint": "Para un solo día, deja «Hasta» vacío o pon la misma fecha.",
   "wk.ex.no_driver": "{day}, sin conductor",
   "wk.ex.no_driver.body": "Se entregaron {pieces} piezas y nadie está en la lista diaria.",
   "wk.ex.low_pieces": "{day}, {pieces} piezas",
