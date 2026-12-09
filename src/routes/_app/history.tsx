@@ -4,7 +4,9 @@ import { useLocale, useT } from '~/i18n';
 import { serviceLabel } from '~/ui/service-label';
 import { addDays, todayLA } from '~/domain/dates';
 import { MAX_RANGE_DAYS, historyRange, rangeTooLong, type HistoryPeriod } from '~/domain/history-range';
-import { getHistory } from '~/server/history-fns';
+import { getHistory, getHistoryMoney } from '~/server/history-fns';
+import { can } from '~/domain/permissions';
+import { CollectionsTab, PaymentsTab } from '~/ui/HistoryMoney';
 import { Figures, Icon, PageHead, Panel, Pill, RoutePlate, SelectField, TextField, buttonClass, useFormat } from '~/ui';
 import { useClientName } from '~/ui/ClientNames';
 import { useState } from 'react';
@@ -14,6 +16,7 @@ const search = z.object({
   period: z.enum(['day', 'week', 'month', 'range']).optional(),
   date: isoDate.optional(), from: isoDate.optional(), to: isoDate.optional(),
   op: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(), driver: z.string().uuid().optional(), code: z.string().uuid().optional(),
+  view: z.enum(['pay', 'collect', 'notes']).optional(),
 });
 type Search = z.infer<typeof search>;
 
@@ -50,9 +53,14 @@ function DaySortTh({ label, k, sort, choose, right }: { label: string; k: DayKey
 export const Route = createFileRoute('/_app/history')({
   validateSearch: search,
   loaderDeps: ({ search: s }) => s,
-  loader: ({ deps }) => {
+  loader: async ({ deps, context }) => {
     const r = rangeOf(deps);
-    return getHistory({ data: { from: r.from, to: r.to, operation: deps.op, driverId: deps.driver, routeId: deps.code } });
+    const money = (deps.view === 'pay' || deps.view === 'collect') && can(context.user.role, 'money.view');
+    const [hist, m] = await Promise.all([
+      getHistory({ data: { from: r.from, to: r.to, operation: deps.op, driverId: deps.driver, routeId: deps.code } }),
+      money ? getHistoryMoney({ data: { from: r.from, to: r.to, operation: deps.op, driverId: deps.driver } }) : null,
+    ]);
+    return { ...hist, money: m };
   },
   component: HistoryPage,
 });
@@ -64,6 +72,11 @@ function HistoryPage() {
   const locale = useLocale();
   const data = Route.useLoaderData();
   const s = Route.useSearch();
+  const { user } = Route.useRouteContext();
+  const showMoney = can(user.role, 'money.view');
+  const tabs = showMoney ? (['work', 'pay', 'collect', 'notes'] as const) : (['work', 'notes'] as const);
+  const tab = s.view && (tabs as readonly string[]).includes(s.view) ? s.view : 'work';
+  const money = data.money;
   const [daySort, setDaySort] = useState<{ key: DayKey; desc: boolean }>({ key: 'date', desc: false });
   const [personView, setPersonView] = useState<'summary' | 'grid'>('summary');
   const [allDays, setAllDays] = useState(false);
@@ -118,6 +131,12 @@ function HistoryPage() {
     <>
       <PageHead title={t('hi.title')} lead={t('hi.lead')} />
 
+      {/* Tabs (client request, Dec 9 2026): the same dates, client and person for the work, what drivers were paid,
+          what clients paid, and loans and notes. The money tabs are for the roles that see money. */}
+      <nav className="tabs hist-tabs" aria-label={t('hi.tabs')}>
+        {tabs.map((k) => <Link key={k} to="/history" search={{ ...s, view: k === 'work' ? undefined : k }} activeOptions={{ includeSearch: true, explicitUndefined: true }} aria-current={tab === k ? 'page' : undefined}>{t(`hi.tab.${k}`)}</Link>)}
+      </nav>
+
       <Panel>
         <div className="panel-body stack" style={{ paddingTop: 20 }}>
           <div className="row" style={{ alignItems: 'flex-end' }}>
@@ -169,6 +188,8 @@ function HistoryPage() {
         </div>
       </Panel>
 
+
+      {tab === 'work' && (<>
       <Panel>
         <Figures items={[
           { label: t('hi.days'), value: f.number(data.totals.days) },
@@ -176,8 +197,6 @@ function HistoryPage() {
           { label: t('hi.pieces'), value: f.number(data.totals.pieces), note: t('hi.piecesNote') },
         ]} />
       </Panel>
-
-      {data.pay && <PayPanel pay={data.pay} />}
 
       {!s.driver && data.byPerson.length > 0 && (
         <Panel title={t('hi.byPerson')} id="by-person"
@@ -320,7 +339,12 @@ function HistoryPage() {
         )}
         {more('jobs', data.extraJobs.length)}
       </Panel>
+      </>)}
 
+      {tab === 'pay' && money && <PaymentsTab money={money} />}
+      {tab === 'collect' && money && <CollectionsTab money={money} driverPicked={!!s.driver} />}
+
+      {tab === 'notes' && (<>
       <Panel title={t('hi.loans')} id="loans">
         {data.loans.length === 0 ? <p className="panel-body muted" style={{ margin: 0 }}>{t('hi.noLoans')}</p> : (
           <>
@@ -393,6 +417,7 @@ function HistoryPage() {
         )}
         {more('notes', data.notes.length)}
       </Panel>
+      </>)}
     </>
   );
 }
@@ -465,58 +490,3 @@ function PersonGrid({ people, from, to }: { people: GridPerson[]; from: string; 
   );
 }
 
-type Pay = NonNullable<Awaited<ReturnType<typeof getHistory>>['pay']>;
-const RUN_LABEL = { not_approved: 'hi.pay.notApproved', to_pay: 'hi.pay.toPay', draft: 'hi.pay.draft', ready: 'hi.pay.ready', approved: 'hi.pay.approved', reopened: 'hi.pay.reopened', paid: 'hi.pay.paid' } as const;
-const RUN_TONE = { not_approved: 'waiting', to_pay: 'waiting', draft: 'waiting', ready: 'waiting', approved: 'ok', reopened: 'warn', paid: 'ok' } as const;
-
-/**
- * What the person picked earns in the period, from every client, with payroll's own numbers (Dec 8 2026):
- * each payment that paid some of its days, the days approved and not paid yet, those not approved yet, and loan repayments.
- */
-function PayPanel({ pay }: { pay: Pay }) {
-  const t = useT();
-  const f = useFormat();
-  const short = (d: string) => f.date(d, { month: 'short', day: 'numeric' });
-  if (!pay.periods.length) return <Panel title={t('hi.pay.title')}><p className="panel-body muted" style={{ margin: 0 }}>{t('hi.pay.none')}</p></Panel>;
-  return (
-    <Panel title={t('hi.pay.title')} id="pay">
-      <Figures items={[
-        { label: t('hi.pay.gross'), value: f.money(pay.grossCents), note: pay.missingRateDays ? t('hi.pay.missingRates', { count: pay.missingRateDays }) : undefined },
-        { label: t('hi.pay.repaid'), value: f.money(pay.repaidCents ? -pay.repaidCents : 0) },
-        { label: t('hi.pay.net'), value: f.money(pay.netCents) },
-        { label: t('hi.pay.pending'), value: f.money(pay.pendingCents), note: t('hi.pay.approvedOf', { amount: f.money(pay.approvedCents) }) },
-      ]} />
-      <div className="table-wrap">
-        <table>
-          <caption className="visually-hidden">{t('hi.pay.caption')}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t('hi.pay.period')}</th><th scope="col">{t('hi.pay.status')}</th>
-              <th scope="col" className="r">{t('hi.daysShort')}</th><th scope="col" className="r">{t('hi.piecesShort')}</th>
-              <th scope="col" className="r">{t('hi.pay.work')}</th><th scope="col" className="r">{t('hi.pay.extra')}</th><th scope="col" className="r">{t('hi.pay.total')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pay.periods.map((p) => (
-              <tr key={`${p.operation}-${p.runId ?? p.status}`}>
-                <td>
-                  {p.runId
-                    ? <Link to="/payroll/$runId" params={{ runId: p.runId }}><strong>{p.name}</strong> {short(p.start)} – {short(p.end)}</Link>
-                    : <><strong>{p.name}</strong> {short(p.start)} – {short(p.end)}</>}
-                  {p.partial && <span className="sub">{t('hi.pay.partial')}</span>}
-                </td>
-                <td><Pill tone={RUN_TONE[p.status as keyof typeof RUN_TONE] ?? 'waiting'}>{t(RUN_LABEL[p.status as keyof typeof RUN_LABEL] ?? 'hi.pay.draft')}</Pill></td>
-                <td className="r num">{p.routeDays}</td>
-                <td className="r num">{f.number(p.units)}</td>
-                <td className="r num">{p.missingRateDays ? <span className="muted">{t('hi.pay.noRate')}</span> : f.money(p.workCents + p.bonusCents)}</td>
-                <td className="r num">{p.extraJobs ? `${f.money(p.extraCents)} (${p.extraJobs})` : '–'}</td>
-                <td className="r num"><strong>{f.money(p.payCents)}</strong></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="panel-body muted" style={{ margin: 0, fontSize: 13.5 }}>{t('hi.pay.hint')}</p>
-    </Panel>
-  );
-}

@@ -298,7 +298,7 @@ export async function listRuns(tx: Tx, actor: Actor, now = new Date()) {
       const id = payment ? paymentId(op, period.id) : `${op.code}-${period.startDate}`;
       const r = await loadRun(tx, actor, id, now);
       if (payment && (r.status === 'draft' || r.status === 'ready' || r.status === 'reopened')) openRunId = id;
-      runs.push({ runId: r.runId, operation: r.operation, period: r.period, paidDays: r.paidDays, legacy: r.legacy, status: r.status, payCents: r.totals.payCents, bonusCents: r.totals.bonusCents, revenueCents: r.totals.revenueCents, profitCents: r.totals.profitCents, blockers: r.blockers, paidAt: r.paidAt, approvedAt: r.approvedAt });
+      runs.push({ runId: r.runId, operation: r.operation, period: r.period, paidDays: r.paidDays, legacy: r.legacy, status: r.status, payCents: r.totals.payCents, bonusCents: r.totals.bonusCents, revenueCents: r.totals.revenueCents, profitCents: r.totals.profitCents, blockers: r.blockers, paidAt: r.paidAt, approvedAt: r.approvedAt, approvedBy: r.approvedBy });
     }
     // The last full pay period of the contract's cycle: the usual dates to pay.
     const current = periodFor(op.cycleAnchor, op.payCycle, today);
