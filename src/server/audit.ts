@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { auditLog } from '~/db/schema';
 import type { Tx } from '~/db/client';
 
@@ -27,6 +28,8 @@ export async function audit(tx: Tx, entries: AuditEntry | AuditEntry[]) {
       after: e.after ?? null,
       userId: e.userId ?? null,
       source: e.source,
+      // The moment of the write, not of the transaction: changes made in one action keep their order in the log.
+      at: sql`clock_timestamp()`,
     })),
   );
 }
