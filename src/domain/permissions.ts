@@ -8,6 +8,7 @@ export type Permission =
   | 'exceptions.clear'
   | 'hovership.enter_bonus'
   | 'reports.import'
+  | 'reports.correct'
   | 'payroll.approve'
   | 'payroll.reopen'
   | 'payroll.view'
@@ -25,6 +26,8 @@ const matrix: Record<Permission, Role[]> = {
   'hovership.enter_bonus': ['owner', 'finance'],
   // Uploading a report is the same trust level as entering bonuses (open question: confirm).
   'reports.import': ['owner', 'finance'],
+  // Changing pieces of a loaded report, or removing a row, is the owner's alone (client decision, Dec 9 2026).
+  'reports.correct': ['owner'],
   'payroll.approve': ['owner'],
   'payroll.reopen': ['owner'],
   // Dispatchers see driver pay but never client rates, revenue or profit.

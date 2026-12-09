@@ -13,6 +13,8 @@ import {
 
 import { ReviewTabs } from '~/ui/ReviewTabs';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
+import { EditMark, RecordEdits, ReportRecord } from '~/ui/ReportRecord';
+import { Dialog } from '~/ui/Dialog';
 import { ApproveDays } from '~/ui/ApproveDays';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 
@@ -108,6 +110,7 @@ function HovershipWeek() {
       )}
       {week.stemToReview.length > 0 && <StemReview week={week} />}
       {week.drivers.length > 0 ? <DriversTable week={week} /> : !reading && week.importState && <Panel><p className="panel-body" style={{ paddingTop: 20, margin: 0 }}>{t('hs.noData', { client: week.operation.name })}</p></Panel>}
+      <RecordEdits operation={week.operation.code} edits={week.edits} />
       {week.drivers.length > 0 && (
         <div className="grid-2" style={{ alignItems: 'start' }}>
           {week.showMoney && <LostMoney week={week} />}
@@ -333,6 +336,7 @@ function DriversTable({ week }: { week: Week }) {
   const t = useT();
   const f = useFormat();
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<{ driverId: string; name: string; date: string } | null>(null);
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const money = week.showMoney;
   const x = week.totals;
@@ -370,7 +374,15 @@ function DriversTable({ week }: { week: Week }) {
                   </tr>
                   {isOpen && d.days.map((day) => (
                     <tr key={day.date} className="day-row">
-                      <td style={{ paddingLeft: 44 }}>{f.date(day.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
+                      <td style={{ paddingLeft: 44 }}>
+                        <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                          <span>{f.date(day.date, { weekday: 'short', month: 'short', day: 'numeric' })}</span><EditMark kind={day.mark} />
+                          {(week.canCorrect || day.mark) && (
+                            <button type="button" className="linklike rr-open" aria-label={t('rr.correctDayLabel', { name: d.name, day: f.date(day.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}
+                              onClick={() => setEditing({ driverId: d.driverId, name: d.name, date: day.date })}>{week.canCorrect ? t('rr.correctDay') : t('rr.open')}</button>
+                          )}
+                        </span>
+                      </td>
                       <td />
                       <td className="r num">{day.t13}</td>{week.shows.tier4 && <td className="r num">{day.t4}</td>}{week.shows.stops && <td className="r num">{day.stat}</td>}
                       <td className="r num">{f.money(day.routePayCents)}</td>
@@ -396,6 +408,11 @@ function DriversTable({ week }: { week: Week }) {
           </tbody>
         </table>
       </div>
+      {editing && (
+        <Dialog open onClose={() => setEditing(null)} title={t('rr.dialogTitle', { what: editing.name, day: f.date(editing.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}>
+          <ReportRecord refTo={{ operation: week.operation.code, date: editing.date, driverId: editing.driverId }} />
+        </Dialog>
+      )}
     </Panel>
   );
 }

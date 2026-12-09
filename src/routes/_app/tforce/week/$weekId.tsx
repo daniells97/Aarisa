@@ -9,6 +9,7 @@ import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, Rou
 import { Dialog } from '~/ui/Dialog';
 import { ReviewTabs } from '~/ui/ReviewTabs';
 import { ReviewPeriod } from '~/ui/ReviewPeriod';
+import { EditMark, RecordEdits, ReportRecord } from '~/ui/ReportRecord';
 import { ApproveDays } from '~/ui/ApproveDays';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 import { ExceptionList, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
@@ -148,6 +149,7 @@ function WeeklyCheck() {
             <ResolvedList items={week.exceptions.filter((e) => e.status === 'resolved')} />
           </Panel>
         </div>
+        <RecordEdits operation={week.operation.code} edits={week.edits} />
       </>}
     </>
   );
@@ -183,15 +185,19 @@ function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d:
                 <tr key={g.route}>
                   <th scope="row" style={{ fontWeight: 400 }}><RoutePlate code={g.route} size="sm" /></th>
                   <td>{g.missingDay ? t('wk.missingDay', { day: f.date(g.missingDay, { weekday: 'long' }) }) : g.driver ?? (g.drivers > 1 ? t('wk.twoDrivers', { n: g.drivers }) : '–')}</td>
-                  {g.cells.map((c, i) => (
-                    <td key={i} className={`cell${c == null ? ' empty' : ''}${g.flags[i] ? ' flag' : ''}${day === week.days[i] ? ' day-on' : ''}${day && day !== week.days[i] ? ' day-off' : ''}`}>
-                      {g.flags[i]
-                        ? <button type="button" className="cell-btn" title={t('wk.cellHint')} onClick={() => setDetail({ route: g.route, date: week.days[i]! })}>
-                            {c == null ? '–' : f.number(c)}<span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>
-                          </button>
-                        : c == null ? '–' : f.number(c)}
-                    </td>
-                  ))}
+                  {g.cells.map((c, i) => {
+                    // A difference opens its solutions; the owner can also open any reported number to correct it.
+                    const open = g.flags[i] || g.marks[i] || (week.canCorrect && c != null);
+                    return (
+                      <td key={i} className={`cell${c == null ? ' empty' : ''}${g.flags[i] ? ' flag' : ''}${g.marks[i] ? ' edited' : ''}${day === week.days[i] ? ' day-on' : ''}${day && day !== week.days[i] ? ' day-off' : ''}`}>
+                        {open
+                          ? <button type="button" className={`cell-btn${g.flags[i] ? '' : ' plain'}`} title={t(g.flags[i] ? 'wk.cellHint' : 'wk.cellEditHint')} onClick={() => setDetail({ route: g.route, date: week.days[i]! })}>
+                              {c == null ? '–' : f.number(c)}<EditMark kind={g.marks[i]} />{g.flags[i] && <span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>}
+                            </button>
+                          : c == null ? '–' : f.number(c)}
+                      </td>
+                    );
+                  })}
                   <td className="cell"><strong>{f.number(g.total)}</strong></td>
                 </tr>
               );
@@ -206,7 +212,13 @@ function Grid({ week, day, onDay }: { week: Week; day: string | null; onDay: (d:
       </div>
       {detail && (
         <Dialog open onClose={() => setDetail(null)} title={t('wk.cellTitle', { route: detail.route, day: f.date(detail.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}>
-          {shown.length ? <ExceptionList items={shown} week={week} /> : <p style={{ margin: 0 }}>{t('wk.cellNone')}</p>}
+          <div className="stack" style={{ gap: 16 }}>
+            {shown.length > 0 && <ExceptionList items={shown} week={week} />}
+            <section className="stack" style={{ gap: 10 }} aria-label={t('rr.section')}>
+              {shown.length > 0 && <h3 className="rr-head">{t('rr.section')}</h3>}
+              <ReportRecord refTo={{ operation: week.operation.code, date: detail.date, route: detail.route }} />
+            </section>
+          </div>
         </Dialog>
       )}
     </Panel>

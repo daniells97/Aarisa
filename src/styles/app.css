@@ -677,3 +677,22 @@ th.date-head > span + span, .date-head > span + span { font-size: 12px; font-wei
   .period-bar .seg button { flex: 1 1 0; min-height: 44px; }
 }
 .ok-mark { color: var(--ok, #1a7f45); font-weight: 700; }
+
+/* Report records corrected or removed by hand (client request, Dec 9 2026). */
+.cell-btn.plain { background: none; border-color: transparent; font-weight: inherit; text-decoration: none; }
+.cell-btn.plain:hover { background: var(--brand-tint); }
+td.cell.edited:not(.flag) { background: var(--brand-tint); }
+.edit-mark { display: inline-flex; align-items: center; justify-content: center; margin-left: 4px; font-size: 11px; color: var(--brand); font-weight: 700; }
+.edit-mark.removed { color: var(--red); }
+.rr-line { display: grid; grid-template-columns: 1fr 120px; gap: 4px 12px; align-items: center; }
+.rr-line label { font-weight: 600; }
+.rr-line .input { text-align: right; }
+.rr-line .rr-report { grid-column: 2; text-align: right; font-size: 13.5px; }
+.rr-head { margin: 0; font: 600 17px var(--font-cond); color: var(--brand); }
+.rr-open { min-height: 32px; font-size: 13.5px; }
+.rr-edits { list-style: none; margin: 0; padding: 0 20px 16px; display: grid; gap: 0; }
+.rr-edits > li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.rr-edits > li:first-child { border-top: 0; }
+@media (max-width: 899px) {
+  .rr-actions > .btn { flex: 1 1 100%; justify-content: center; }
+}

@@ -494,6 +494,17 @@ export const workRecords = core.table('work_records', {
   extraJobId: uuid('extra_job_id').unique().references(() => extraJobs.id),
   payrollRunId: uuid('payroll_run_id').references(() => payrollRuns.id),
   settlementLineId: uuid('settlement_line_id').references(() => settlementLines.id),
+  // The owner's own correction of a report row (client request, Dec 9 2026): the number the report brought stays
+  // here, next to who changed it, when and why. Null while the row holds what the report said.
+  reportQuantity: integer('report_quantity'),
+  correctedBy: uuid('corrected_by_user_id').references(() => users.id),
+  correctedAt: timestamp('corrected_at', { withTimezone: true }),
+  correctionNote: text('correction_note'),
+  // A report row the owner removed: it stays (so it can be restored and the date still counts as imported),
+  // but v_work_records leaves it out, so nothing pays or bills it.
+  removedBy: uuid('removed_by_user_id').references(() => users.id),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  removalNote: text('removal_note'),
   createdAt: createdAt(), updatedAt: updatedAt(),
 }, (t) => [
   index('work_records_execution').on(t.executionId),
@@ -504,6 +515,8 @@ export const workRecords = core.table('work_records', {
   uniqueIndex('work_records_grain').on(t.executionId, t.serviceTypeId).where(sql`${t.extraJobId} is null and ${t.tierId} is null`),
   check('work_records_quantity', sql`${t.pieces} >= 0`),
   check('work_records_snapshot', sql`(${t.driverPayCents} is null) = (${t.revenueCents} is null)`),
+  check('work_records_correction', sql`(${t.reportQuantity} is null) = (${t.correctedAt} is null) and (${t.correctedAt} is null or (${t.correctedBy} is not null and ${t.correctionNote} is not null))`),
+  check('work_records_removal', sql`${t.removedAt} is null or (${t.removedBy} is not null and ${t.removalNote} is not null)`),
 ]);
 
 // Kinds of pay adjustment. Bonuses are set by Aarisa; corrections fix a closed run in a later period.

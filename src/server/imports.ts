@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { exceptions, operations, otherRevenues, reportImportRows, reportImports, reportLayoutColumns, reportLayouts, revenueTypes, routes, workRecords, workView } from '~/db/schema';
+import { exceptions, operations, otherRevenues, reportImportRows, reportImports, reportLayoutColumns, reportLayouts, revenueTypes, routeExecutions, routes, workRecords } from '~/db/schema';
 import { todayLA, weekStart } from '~/domain/dates';
 import { periodFor } from '~/domain/periods';
 import { parseWithLayout, type LayoutColumn, type ReportRow, type Suggestion } from '~/integrations/layout';
@@ -135,8 +135,9 @@ export async function importReport(tx: Tx, actor: Actor, input: {
   if (!parsed.rows.length) return { status: 'failed', reason: 'no_rows' };
 
   const dates = [...new Set(parsed.rows.map((r) => r.date))].sort();
-  const already = await tx.selectDistinct({ date: workView.date }).from(workView)
-    .where(and(eq(workView.operationId, op.id), eq(workView.source, 'client_report'), inArray(workView.date, dates)));
+  // Rows removed by hand still count: the date was imported (the owner restores a row instead of re-importing).
+  const already = await tx.selectDistinct({ date: routeExecutions.date }).from(workRecords).innerJoin(routeExecutions, eq(routeExecutions.id, workRecords.executionId))
+    .where(and(eq(routeExecutions.operationId, op.id), eq(workRecords.source, 'client_report'), inArray(routeExecutions.date, dates)));
   if (already.length) return { status: 'failed', reason: 'dates_already_imported', dates: already.map((d) => d.date).sort() };
   for (const d of dates) await assertNotLocked(tx, op, d);
 

@@ -9,6 +9,7 @@ import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { ApproveDays } from '~/ui/ApproveDays';
 import { Dialog } from '~/ui/Dialog';
 import { ExceptionList } from '~/ui/TforceExceptions';
+import { EditMark, ReportRecord } from '~/ui/ReportRecord';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -111,19 +112,19 @@ function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: st
   const [detail, setDetail] = useState<{ route: string; date: string; week: WeekData } | null>(null);
   const dates: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
-  const rows = new Map<string, { route: string; names: Set<string>; many: number; cells: Map<string, { n: number | null; flag: boolean; week: WeekData }> }>();
+  const rows = new Map<string, { route: string; names: Set<string>; many: number; cells: Map<string, { n: number | null; flag: boolean; mark: 'corrected' | 'removed' | null; week: WeekData }> }>();
   for (const w of range.weeks) {
     for (const g of w.grid) {
       const row = rows.get(g.route) ?? { route: g.route, names: new Set<string>(), many: 0, cells: new Map() };
       w.days.forEach((d, i) => {
         if (d < from || d > to) return;
-        row.cells.set(d, { n: g.cells[i] ?? null, flag: !!g.flags[i], week: w });
+        row.cells.set(d, { n: g.cells[i] ?? null, flag: !!g.flags[i], mark: g.marks[i] ?? null, week: w });
         if (g.cells[i] != null && g.dayDrivers[i]) row.names.add(g.dayDrivers[i]!);
       });
       rows.set(g.route, row);
     }
   }
-  const list = [...rows.values()].filter((r) => [...r.cells.values()].some((c) => c.n != null || c.flag)).sort((a, b) => a.route.localeCompare(b.route));
+  const list = [...rows.values()].filter((r) => [...r.cells.values()].some((c) => c.n != null || c.flag || c.mark)).sort((a, b) => a.route.localeCompare(b.route));
   const totalOf = (r: (typeof list)[number]) => [...r.cells.values()].reduce((s, c) => s + (c.n ?? 0), 0);
   const dayTotal = (d: string) => list.reduce((s, r) => s + (r.cells.get(d)?.n ?? 0), 0);
   const here = detail ? detail.week.exceptions.filter((e) => e.status === 'open' && e.route === detail.route && e.date === detail.date) : [];
@@ -152,9 +153,9 @@ function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: st
                   {dates.map((d) => {
                     const c = r.cells.get(d);
                     return (
-                      <td key={d} className={`cell${c?.n == null ? ' empty' : ''}${c?.flag ? ' flag' : ''}`}>
-                        {c?.flag
-                          ? <button type="button" className="cell-btn" title={t('wk.cellHint')} onClick={() => setDetail({ route: r.route, date: d, week: c.week })}>{c.n == null ? '–' : f.number(c.n)}<span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span></button>
+                      <td key={d} className={`cell${c?.n == null ? ' empty' : ''}${c?.flag ? ' flag' : ''}${c?.mark ? ' edited' : ''}`}>
+                        {c && (c.flag || c.mark || (c.week.canCorrect && c.n != null))
+                          ? <button type="button" className={`cell-btn${c.flag ? '' : ' plain'}`} title={t(c.flag ? 'wk.cellHint' : 'wk.cellEditHint')} onClick={() => setDetail({ route: r.route, date: d, week: c.week })}>{c.n == null ? '–' : f.number(c.n)}<EditMark kind={c.mark} />{c.flag && <span className="visually-hidden"> ({t('wk.flagged')}. {t('wk.cellHint')})</span>}</button>
                           : c?.n == null ? '–' : f.number(c.n)}
                       </td>
                     );
@@ -173,7 +174,13 @@ function RangeGrid({ range, from, to }: { range: RangeData; from: string; to: st
       )}
       {detail && (
         <Dialog open onClose={() => setDetail(null)} title={t('wk.cellTitle', { route: detail.route, day: f.date(detail.date, { weekday: 'long', month: 'long', day: 'numeric' }) })}>
-          {shown.length ? <ExceptionList items={shown} week={detail.week} /> : <p style={{ margin: 0 }}>{t('wk.cellNone')}</p>}
+          <div className="stack" style={{ gap: 16 }}>
+            {shown.length > 0 && <ExceptionList items={shown} week={detail.week} />}
+            <section className="stack" style={{ gap: 10 }} aria-label={t('rr.section')}>
+              {shown.length > 0 && <h3 className="rr-head">{t('rr.section')}</h3>}
+              <ReportRecord refTo={{ operation: detail.week.operation.code, date: detail.date, route: detail.route }} />
+            </section>
+          </div>
         </Dialog>
       )}
     </Panel>

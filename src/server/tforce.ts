@@ -14,6 +14,7 @@ import { payeeNameMaps, routeOwners } from './people';
 import { refreshWeeklyLines } from './settlements';
 import { importReport, type ImportProblems } from './imports';
 import { claimBasis, openClaim, payQuantityFor } from './claims';
+import { editsBetween } from './report-corrections';
 
 // T-Force weekly check (spec §5.3, 6.4). Report rows become e-commerce work records; the check joins
 // them to the daily list and keeps one exception per (type, date, route) until someone resolves it.
@@ -58,7 +59,15 @@ export async function runWeeklyCheck(tx: Tx, actor: Actor, operation: string, st
   const found = new Map(result.exceptions.map((e) => [exKey(e.type, e.date, idOf.get(e.route) ?? null), e]));
   const known = new Set(current.map((e) => exKey(e.type, e.date, e.routeId)));
   for (const [k, e] of found) {
-    if (known.has(k)) continue;
+    if (known.has(k)) {
+      // Closed because the data changed (the list or a hand correction), and the data shows it again: it opens again.
+      const back = current.find((x) => exKey(x.type, x.date, x.routeId) === k && x.status === 'resolved' && x.resolution === 'assigned_driver');
+      if (back) {
+        const [after] = await tx.update(exceptions).set({ status: 'open', resolution: null, resolvedBy: null, resolvedAt: null, details: { ...(back.details as object), ...detailsOf(e) } }).where(eq(exceptions.id, back.id)).returning();
+        trail.push({ table: 'exceptions', recordId: back.id, action: 'update', before: back, after, userId: null, source: 'system' });
+      }
+      continue;
+    }
     const rec = records.find((w) => w.date === e.date && w.routeId === idOf.get(e.route));
     const asg = assignments.find((a) => a.date === e.date && a.routeId === idOf.get(e.route));
     const [row] = await tx.insert(exceptions).values({
@@ -226,7 +235,11 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
 
   const exRows = await tx.select().from(exceptions).where(and(eq(exceptions.operationId, op.id), eq(exceptions.periodStart, start))).orderBy(asc(exceptions.date));
   const flagged = new Set(exRows.filter((e) => e.status === 'open').map((e) => `${codeOf.get(e.routeId!)}|${e.date}`));
-  const grid = pieceGrid(report, shownDays).map((g) => {
+  // Records the owner corrected or removed by hand: marked in the grid; a removed one keeps its row so it can come back.
+  const edits = await editsBetween(tx, op.id, start, end);
+  const markOf = new Map(edits.filter((e) => e.route).map((e) => [`${e.route}|${e.date}`, e.kind]));
+  const removedRows: ReportRow[] = edits.filter((e) => e.kind === 'removed' && e.route).map((e) => ({ date: e.date, route: e.route!, pieces: 0 }));
+  const grid = pieceGrid([...report, ...removedRows], shownDays).map((g) => {
     const rows = records.filter((w) => codeOf.get(w.routeId!) === g.route);
     const payees = new Set(rows.filter((w) => w.driverId || w.contractorId).map((w) => payeeName(w) ?? '?'));
     const missing = rows.filter((w) => !w.driverId && !w.contractorId).map((w) => w.date).sort()[0] ?? null;
@@ -236,6 +249,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
       driver: payees.size === 1 && !missing ? [...payees][0]! : null, drivers: payees.size,
       contractorRoute: !!owners.get(routeRows.find((r) => r.code === g.route)?.id ?? ''),
       flags: shownDays.map((d) => flagged.has(`${g.route}|${d}`)),
+      marks: shownDays.map((d) => markOf.get(`${g.route}|${d}`) ?? null),
       // Who drove each day, for grids over other dates (one day, two weeks…).
       dayDrivers: shownDays.map((d) => { const w = rows.find((x) => x.date === d); return w ? payeeName(w) : null; }),
     };
@@ -279,6 +293,8 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
     canImport: can(actor.role, 'reports.import'),
     canResolve: can(actor.role, 'exceptions.clear') && !locked,
     canPayOther: can(actor.role, 'payroll.approve') && !locked,
+    canCorrect: can(actor.role, 'reports.correct') && !locked,
+    edits,
     showMoney: money, // what a driver is paid beyond the report is the owner's call
     importState: imports[0] ? { status: imports[0].status, fileName: imports[0].fileName, receivedAt: imports[0].receivedAt?.toISOString() ?? null, channel: imports[0].channel, problems: (imports[0].problems ?? {}) as ImportProblems } : null,
     lastImportAt: lastImport?.receivedAt?.toISOString() ?? null,

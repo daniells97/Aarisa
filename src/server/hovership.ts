@@ -14,6 +14,7 @@ import { importReport, type ImportProblems, type UnknownDetails } from './import
 import { assertNotLocked, allDaysPaid, operationFor } from './ops';
 import { driverProfiles } from './people';
 import { otherRevenueTotal, revenueToReview, zoneOptions } from './revenue';
+import { editsBetween } from './report-corrections';
 import { valuationContext, type ValuationContext } from './valuation';
 
 // The weekly report screen (spec 6.5) for clients whose report names the driver (Hovership today).
@@ -103,6 +104,9 @@ export async function loadHovershipWeek(tx: Tx, actor: Actor, start: string, ope
 
   const period = periodFor(op.cycleAnchor, op.payCycle, start);
   const locked = await allDaysPaid(tx, op.id, start, end);
+  // Days the owner corrected or removed by hand (client request, Dec 9 2026).
+  const edits = await editsBetween(tx, op.id, start, end);
+  const markOf = new Map(edits.filter((e) => e.driverId).map((e) => [`${e.driverId}|${e.date}`, e.kind]));
   // Money fields become null for roles without money.view (rule 9: enforced here, not in the UI).
   const hide = <T extends object, K extends keyof T>(o: T, keys: K[]): Omit<T, K> & { [P in K]: T[P] | null } =>
     (showMoney ? o : { ...o, ...Object.fromEntries(keys.map((k) => [k, null])) }) as Omit<T, K> & { [P in K]: T[P] | null };
@@ -120,6 +124,8 @@ export async function loadHovershipWeek(tx: Tx, actor: Actor, start: string, ope
   return {
     week: { start, end }, period, locked, showMoney,
     canEditBonus: can(actor.role, 'hovership.enter_bonus') && !locked,
+    canCorrect: can(actor.role, 'reports.correct') && !locked,
+    edits,
     canImport: can(actor.role, 'reports.import'),
     canResolve: can(actor.role, 'exceptions.clear'),
     importState: imports[0] ? { id: imports[0].id, status: imports[0].status, fileName: imports[0].fileName, rowCount: imports[0].rowCount, receivedAt: imports[0].receivedAt?.toISOString() ?? null, channel: imports[0].channel, problems: (imports[0].problems ?? {}) as ImportProblems } : null,
@@ -127,7 +133,7 @@ export async function loadHovershipWeek(tx: Tx, actor: Actor, start: string, ope
     totals: hide(summary.totals, ['revenueCents', 'stemCents', 'operationProfitCents', 'marginSumCents']),
     drivers: summary.drivers.map((d) => ({
       ...hide(d, ['revenueCents', 'marginCents']), name: names.get(d.driverId)?.name ?? '', code: names.get(d.driverId)?.code ?? '',
-      days: summary.days.filter((v) => v.driverId === d.driverId).sort((a, b) => a.date.localeCompare(b.date)).map((v) => hide(v, ['revenueCents', 'marginCents'])),
+      days: summary.days.filter((v) => v.driverId === d.driverId).sort((a, b) => a.date.localeCompare(b.date)).map((v) => ({ ...hide(v, ['revenueCents', 'marginCents']), mark: markOf.get(`${v.driverId}|${v.date}`) ?? null })),
     })).sort((a, b) => a.name.localeCompare(b.name)),
     lostMoney: showMoney ? summary.lostMoney.map((v) => ({ ...v, name: names.get(v.driverId)?.name ?? '' })) : [],
     missingRates: summary.missingRates.length,

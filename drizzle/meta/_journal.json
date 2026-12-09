@@ -232,6 +232,13 @@
       "when": 1796783510900,
       "tag": "0032_pay_what_is_approved",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796789964775,
+      "tag": "0033_report_corrections",
+      "breakpoints": true
     }
   ]
 }
