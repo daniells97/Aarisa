@@ -61,7 +61,7 @@ export function PaymentsPanel({ data }: { data: Detail }) {
   const range = (a: string, b: string) => (a === b ? short(a) : `${short(a)} – ${short(b)}`);
   if (!data.payments.length) return null;
   return (
-    <Panel title={t('pa.title')}>
+    <Panel id="pay-dates" title={t('pa.title')}>
       <ul className="pa-list">
         {data.payments.map((p) => {
           // A payment reopened for other dates: finish it first (approving here would move it).

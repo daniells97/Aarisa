@@ -6,7 +6,7 @@ test.describe('Hovership weekly report', () => {
 
   test('week of June 15 shows spec §9 totals to finance', async ({ page }) => {
     await signInAs(page, 'finance', '/hovership/week/2026-06-15');
-    await expect(page.getByRole('heading', { name: 'Hovership weekly report' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Reports and review', level: 1 })).toBeVisible();
     await expect(page.getByText('Second week of the June 8 pay period')).toBeVisible();
     await expect(page.getByRole('heading', { name: '51 rows, all 17 driver codes recognised' })).toBeVisible();
     const total = page.getByRole('row').filter({ hasText: /^Total/ });

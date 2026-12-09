@@ -10,10 +10,10 @@ test.describe('weekly check', () => {
     await expect(page.getByText('Ready to pay')).toBeVisible();
     const total = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Total' }) });
     for (const n of ['1,112', '870', '774', '796', '740', '618']) await expect(total).toContainText(n);
-    await expect(page.getByRole('table').getByText('(needs a look)')).toHaveCount(3);
-    const approve = page.getByRole('button', { name: 'Approve for payroll' });
+    await expect(page.getByRole('table').getByText(/\(needs a look/)).toHaveCount(3);
+    const approve = page.getByRole('button', { name: 'Approve Jun 15 to Jun 21' });
     await expect(approve).toBeDisabled();
-    await expect(approve).toHaveAccessibleDescription('Clear the 3 exceptions to approve.');
+    await expect(approve).toHaveAccessibleDescription('Resolve the open differences in those dates to approve.');
     await expect(page.getByText('Thursday, 1 piece', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Assign driver' }).click();
     await expect(page.getByLabel(/Person for 9000Z on/)).toBeVisible();
@@ -51,7 +51,7 @@ test.describe('weekly check', () => {
 
   test('viewers see exceptions but no actions', async ({ page }) => {
     await signInAs(page, 'viewer', '/exceptions');
-    await expect(page.getByText('Thursday, no driver')).toBeVisible();
+    await expect(page.getByText('Thursday, unknown name')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Assign driver' })).toHaveCount(0);
   });
 });

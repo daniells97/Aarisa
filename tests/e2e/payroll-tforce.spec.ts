@@ -1,18 +1,20 @@
 import { expect, signInAs, test } from './fixtures';
 
+// Payroll by dates (Dec 9 2026): the T-Force payment for June 15 to 21 waits for the open differences and the
+// e-commerce rate; Puma is paid as one party (a contractor).
 test.describe('T-Force payroll', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop screen');
 
-  test('the weekly run waits for the exceptions and the e-commerce rate, and pays Puma as one party', async ({ page }) => {
-    await signInAs(page, 'owner', '/payroll');
-    await expect(page.getByRole('listitem').filter({ hasText: 'T-Force' }).filter({ hasText: 'June 15 to June 21' })).toContainText('Not ready');
-    await page.goto('/payroll/tforce-2026-06-15');
-    await expect(page.getByRole('heading', { name: 'T-Force, June 15 to June 21' })).toBeVisible();
-    const approve = page.getByRole('button', { name: 'Review and approve' });
-    await expect(approve).toBeDisabled();
-    await expect(approve).toHaveAccessibleDescription(/3 open exceptions to clear/);
-    await expect(page.getByText('Money shows once the T-Force rate is added')).toBeVisible();
-    await expect(page.getByRole('row').filter({ hasText: 'Puma' })).toContainText('685');
-    await expect(page.getByRole('columnheader', { name: 'Bonuses' })).toHaveCount(0);
+  test('the payment waits for the differences and the e-commerce rate, and pays Puma as one party', async ({ page }) => {
+    await signInAs(page, 'owner', '/payroll?from=2026-06-15&to=2026-06-21&client=tforce');
+    const payments = page.getByRole('region', { name: 'Payments for these dates' });
+    await expect(payments).toContainText('There are 3 open differences on these dates.');
+    await expect(payments.getByRole('button', { name: 'Approve payment' })).toHaveCount(0);
+    await expect(payments.getByRole('link', { name: 'Solve them' })).toBeVisible();
+    await expect(page.getByText(/No E-commerce \(T-Force\) rate since Jun 15/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Add this rate' })).toBeVisible();
+    const puma = page.locator('.pdt-person', { hasText: 'Puma' });
+    await expect(puma).toContainText('Contractor');
+    await expect(puma).toContainText('685 pieces');
   });
 });

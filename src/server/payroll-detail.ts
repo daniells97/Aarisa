@@ -136,6 +136,8 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   // Payments of each client in these dates (client request, Dec 9 2026): what is left to pay and can be approved
   // here, the payments approved or paid, and the payment being prepared.
   const owner = can(actor.role, 'payroll.approve');
+  // Dispatchers see what each driver gets but never take the payroll file away (payroll.export).
+  const canExport = can(actor.role, 'payroll.export');
   const payments = [];
   for (const op of ops) {
     const pc = perClient.get(op.code);
@@ -172,7 +174,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
 
   return {
     from: input.from, to: input.to, operation: input.operation ?? null,
-    payments, owner, missingRates,
+    payments, owner, canExport, missingRates,
     clientNames: Object.fromEntries(ops.map((o) => [o.code, o.name])) as Record<string, string>,
     deductedOnOpen: Object.fromEntries([...onOpen].filter(([, v]) => v > 0)),
     clients: ops.map((o) => o.code),

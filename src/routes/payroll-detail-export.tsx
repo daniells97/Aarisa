@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '~/db/client';
 import { translate, type MessageKey } from '~/i18n';
 import { currentActor } from '~/server/auth';
+import { can } from '~/domain/permissions';
 import { ForbiddenError, UnauthorizedError } from '~/server/actor';
 import { RuleError } from '~/server/errors';
 import { loadPayrollDetail } from '~/server/payroll-detail';
@@ -14,7 +15,7 @@ const query = z.object({ from: isoDate, to: isoDate, client: z.string().regex(/^
 
 // Payroll by driver as an Excel file (client request, Dec 9 2026): the same dates and client as the screen.
 // Sheets: by driver (with totals), day by day, extra jobs, loans and advances, payments. Money in dollars.
-// Same permission as the screen (payroll.view); driver pay only, no client rates or profit.
+// Same permission as the old payroll file (payroll.export: not dispatchers); driver pay only, no client rates or profit.
 export const Route = createFileRoute('/payroll-detail-export')({
   server: {
     handlers: {
@@ -22,6 +23,7 @@ export const Route = createFileRoute('/payroll-detail-export')({
         const actor = await currentActor();
         try {
           if (!actor) throw new UnauthorizedError();
+          if (!can(actor.role, 'payroll.export')) throw new ForbiddenError('payroll.export');
           const q = query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
           if (!q.success || q.data.to < q.data.from) return new Response('Bad request', { status: 400 });
           const { from, to, client } = q.data;

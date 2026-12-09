@@ -4,15 +4,16 @@ import { expect, signInAs, test } from './fixtures';
 test.describe('server-side permissions', () => {
   test.skip(({ isMobile }) => isMobile, 'same server for every device');
 
-  test('payroll file: 401 signed out, 403 for dispatchers, CSV for finance', async ({ page, request }) => {
-    expect((await request.get('/payroll-export/hovership-2026-06-08', { maxRedirects: 0 })).status()).toBe(401);
+  test('payroll file: 401 signed out, 403 for dispatchers, Excel for finance', async ({ page, request }) => {
+    const file = '/payroll-detail-export?from=2026-06-08&to=2026-06-21&client=hovership';
+    expect((await request.get(file, { maxRedirects: 0 })).status()).toBe(401);
     await signInAs(page, 'dispatcher');
-    expect((await page.request.get('/payroll-export/hovership-2026-06-08')).status()).toBe(403);
+    expect((await page.request.get(file)).status()).toBe(403);
     await signInAs(page, 'finance');
-    const res = await page.request.get('/payroll-export/hovership-2026-06-08');
+    const res = await page.request.get(file);
     expect(res.status()).toBe(200);
-    expect(res.headers()['content-type']).toContain('text/csv');
-    expect(await res.text()).toContain('13389.00');
+    expect(res.headers()['content-type']).toContain('spreadsheetml');
+    expect(res.headers()['content-disposition']).toContain('payroll-hovership-2026-06-08_2026-06-21.xlsx');
   });
 
   test('a dispatcher cannot open owner-only or money pages', async ({ page }) => {

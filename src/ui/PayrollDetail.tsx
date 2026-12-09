@@ -62,7 +62,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
     <div className="pdt-layout">
       {/* On a phone the filters stay in sight, compact (client request, Dec 9 2026: folded, they weren't seen). */}
       <aside className="pdt-side" aria-label={t('pdt.filters')}>
-        <Panel title={t('pdt.filters')}>
+        <Panel id="pdt-filters" title={t('pdt.filters')}>
           <div className="panel-body stack pdt-filters" style={{ gap: 16 }}>
             <fieldset className="pdt-group">
               <legend>{t('pdt.dates')}</legend>
@@ -97,7 +97,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
       </aside>
 
       <div className="pdt-main stack" style={{ gap: 16 }}>
-        <Panel title={t('pdt.summary', { range })} aside={
+        <Panel id="pdt-summary" title={t('pdt.summary', { range })} aside={data.canExport &&
           <a className={buttonClass('secondary', 'sm')} download
             href={`/payroll-detail-export?${new URLSearchParams({ from: data.from, to: data.to, ...(client !== 'all' ? { client } : {}) })}`}>
             {t('px.download')}
@@ -137,7 +137,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
 
         <PaymentsPanel data={data} />
 
-        <Panel title={t('pdt.people', { count: shown.length })}
+        <Panel id="pdt-people" title={t('pdt.people', { count: shown.length })}
           aside={only && <button type="button" className="chip on" onClick={() => setOnly(null)} aria-label={t('pdt.showAll')}>{t(`pdt.only.${only}`)} ✕</button>}>
           {shown.length === 0
             ? <p className="panel-body muted" style={{ margin: 0 }}>{t(q || only ? 'pdt.noMatch' : 'pdt.none')}</p>
