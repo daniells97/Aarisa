@@ -39,22 +39,17 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      # The e2e tests use their own server on :3200 (as scripts/e2e.sh does locally), with the development sign-in.
-      # Same as scripts/test-db-reset.sh: the e2e tests start from the sample data, not what the unit tests left.
-      - name: Reset the database to the sample data
-        run: |
-          node -e 'const sql = require("postgres")(process.env.DATABASE_URL, { max: 1, onnotice: () => {} }); sql.unsafe("drop schema if exists core cascade; drop schema if exists drizzle cascade;").then(() => sql.end()).catch((e) => { console.error(e); process.exit(1); })'
-          pnpm db:migrate
-          pnpm db:seed
-      - name: Start the app for the e2e tests
-        run: |
-          nohup node_modules/.bin/vite dev --host 127.0.0.1 --port 3200 > e2e-server.log 2>&1 &
-          for _ in $(seq 1 90); do curl -s -o /dev/null http://127.0.0.1:3200/login && break; sleep 2; done
-          curl -s -o /dev/null -w "server %{http_code}\n" http://127.0.0.1:3200/login
-      - run: pnpm test:e2e
+      # The e2e tests use their own server on :3200 (as scripts/e2e.sh does locally), started in the same step so
+      # it is still running while the tests do.
+      - name: E2E tests
         env:
           CI: '1'
           E2E_BASE_URL: http://127.0.0.1:3200
+        run: |
+          node_modules/.bin/vite dev --host 127.0.0.1 --port 3200 > e2e-server.log 2>&1 &
+          for _ in $(seq 1 90); do curl -s -o /dev/null http://127.0.0.1:3200/login && break; sleep 2; done
+          curl -s -o /dev/null -w "server %{http_code}\n" http://127.0.0.1:3200/login
+          pnpm test:e2e
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
