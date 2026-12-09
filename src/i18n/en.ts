@@ -1617,6 +1617,13 @@ export const en = {
   "ov.generalTitle": "General indicators",
   "ov.noteResolved": "Note from {name} marked resolved",
   "nav.group.clients": "Clients",
+  "ov.byRange": "Date range",
+  "ov.rangeOf": "{range} ({days} days)",
+  "ov.upRange": "Up {pct}% on the {days} days before",
+  "ov.downRange": "Down {pct}% on the {days} days before",
+  "ov.sameRange": "Same as the {days} days before",
+  "ov.byWeekChart": "Packages per week",
+  "ov.weekFrom": "Week of {date}",
 } as const;
 
 export type MessageKey = keyof typeof en;

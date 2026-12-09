@@ -12,7 +12,7 @@ import { Figures, Panel } from './Panel';
 import { WarningDiamond } from './WarningDiamond';
 import { useFormat } from './format';
 import { rangeText } from './payroll-text';
-import { addDays } from '~/domain/dates';
+import { addDays, weekStart as weekStartOf } from '~/domain/dates';
 import { useClientName } from './ClientNames';
 
 type Data = Awaited<ReturnType<typeof getOverview>>;
@@ -37,28 +37,53 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
   const monthText = m ? f.date(`${m}-01`, { month: 'long', year: 'numeric' }) : '';
   const monthName = monthText.charAt(0).toUpperCase() + monthText.slice(1); // sentence case: "Junio de 2026"
   // A month is the weeks that start in it; the lead says which days that covers.
-  const when = m ? t('ov.monthOf', { month: monthName, range, weeks: data.weeks }) : t('ov.weekOf', { range });
+  const router = useRouter();
+  const isRange = data.mode === 'range';
+  const when = isRange ? t('ov.rangeOf', { range, days: data.days }) : m ? t('ov.monthOf', { month: monthName, range, weeks: data.weeks }) : t('ov.weekOf', { range });
+  const go = (search: { week?: string; month?: string; from?: string; to?: string }) => void router.navigate({ to: weekPath, search });
+  // Long ranges show a bar per week, so the chart stays readable (over 45 days).
+  const byWeek = data.perDay.length > 45;
+  const bars = !byWeek ? data.perDay : Object.values(data.perDay.reduce<Record<string, Data['perDay'][number]>>((acc, d) => {
+    const k = weekStartOf(d.date);
+    const b = (acc[k] ??= { date: k < data.week.start ? data.week.start : k, byOp: {}, total: 0 });
+    for (const [op, n] of Object.entries(d.byOp)) b.byOp[op] = (b.byOp[op] ?? 0) + n;
+    b.total += d.total;
+    return acc;
+  }, {}));
   const lead = n === 0 ? t('ov.leadClear', { when }) : n === 1 ? t('ov.leadOne', { when }) : t('ov.leadNeeds', { when, count: n });
   const shiftMonth = (k: number) => addDays(`${m ?? data.week.start.slice(0, 7)}-15`, k * 30).slice(0, 7);
   const first = userName.split(' ')[0] ?? userName;
   const pct = data.figures.profitChangePct;
-  const max = Math.max(1, ...data.perDay.map((d) => d.total));
+  const max = Math.max(1, ...bars.map((d) => d.total));
   const ops = data.ops;
   const paid = ops.filter((o) => o.driversCents != null).map((o) => o.name);
   const later = ops.filter((o) => o.driversCents == null).map((o) => o.name);
   const owedNote = !paid.length ? undefined : later.length ? t('ov.owedNoteSome', { done: paid.join(', '), later: later.join(', ') }) : paid.join(', ');
   const profitOf = data.figures.profitOf.length < ops.length ? data.figures.profitOf.join(', ') : '';
   const owedFull = owedNote && data.figures.paidCents ? `${owedNote} · ${t('ov.paidOf', { amount: f.money(data.figures.paidCents) })}` : data.figures.paidCents ? t('ov.paidOf', { amount: f.money(data.figures.paidCents) }) : owedNote;
+  // Under each bar: the weekday for a week; for longer periods the date now and then, so labels don't crowd.
+  const every = Math.max(1, Math.ceil(bars.length / 12));
+  const barLabel = (date: string, i: number) => bars.length <= 7 ? f.date(date, { weekday: 'short' })
+    : byWeek ? (i % every === 0 ? f.date(date, { month: 'short', day: 'numeric' }) : '')
+      : bars.length <= 16 ? Number(date.slice(8)) : (i % Math.max(every, 7) === 0 ? Number(date.slice(8)) : '');
   return (
     <>
       <PageHead title={t(greeting(hourLA), { name: first })} lead={lead}
         actions={
           <div className="row">
             <nav className="seg" aria-label={t('ov.periodKind')}>
-              <Link to={weekPath} search={{ week: m ? weekStartIn(m) : data.week.start }} aria-current={m ? undefined : 'page'}>{t('ov.byWeek')}</Link>
+              <Link to={weekPath} search={{ week: m ? weekStartIn(m) : weekStartOf(data.week.start) }} aria-current={!m && !isRange ? 'page' : undefined}>{t('ov.byWeek')}</Link>
               <Link to={weekPath} search={{ month: m ?? data.week.start.slice(0, 7) }} aria-current={m ? 'page' : undefined}>{t('ov.byMonth')}</Link>
+              <Link to={weekPath} search={{ from: data.week.start, to: data.week.end }} aria-current={isRange ? 'page' : undefined}>{t('ov.byRange')}</Link>
             </nav>
-            {m ? (
+            {isRange ? (
+              <div className="row ov-range">
+                <label className="ov-date"><span>{t('pd.from')}</span>
+                  <input type="date" className="input" value={data.week.start} max={data.week.end} onChange={(e) => e.target.value && go({ from: e.target.value, to: e.target.value > data.week.end ? e.target.value : data.week.end })} /></label>
+                <label className="ov-date"><span>{t('pd.to')}</span>
+                  <input type="date" className="input" value={data.week.end} min={data.week.start} onChange={(e) => e.target.value && go({ from: data.week.start, to: e.target.value })} /></label>
+              </div>
+            ) : m ? (
               <div className="week-nav">
                 <Link to={weekPath} search={{ month: shiftMonth(-1) }} aria-label={t('ov.prevMonth')}><Icon name="chevronLeft" width={18} height={18} /></Link>
                 <span className="num">{monthName}</span>
@@ -109,25 +134,26 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
           ...(data.showMoney && !profitOf && data.figures.profitCents != null ? [{
             label: t('ov.profitAll'),
             value: <span className={(data.figures.profitCents ?? 0) < 0 ? 'neg' : undefined}>{f.money(data.figures.profitCents)}</span>,
-            note: pct == null ? undefined : pct === 0 ? t(m ? 'ov.sameMonth' : 'ov.same') : t(pct > 0 ? (m ? 'ov.upMonth' : 'ov.up') : (m ? 'ov.downMonth' : 'ov.down'), { pct: Math.abs(pct) }),
+            note: pct == null ? undefined : isRange ? t(pct === 0 ? 'ov.sameRange' : pct > 0 ? 'ov.upRange' : 'ov.downRange', { pct: Math.abs(pct), days: data.days })
+              : pct === 0 ? t(m ? 'ov.sameMonth' : 'ov.same') : t(pct > 0 ? (m ? 'ov.upMonth' : 'ov.up') : (m ? 'ov.downMonth' : 'ov.down'), { pct: Math.abs(pct) }),
           }] : []),
         ]} />
       </Panel>
 
       <div className="ov-split">
-        <Panel title={t('ov.byDay')} id="by-day">
+        <Panel title={byWeek ? t('ov.byWeekChart') : t('ov.byDay')} id="by-day">
           <div className="panel-body chart-body">
-            <div className={m ? 'bars bars-month' : 'bars'} aria-hidden="true">
-              {data.perDay.map((d) => (
+            <div className={bars.length > 7 ? 'bars bars-month' : 'bars'} aria-hidden="true">
+              {bars.map((d, i) => (
                 <div key={d.date} className="bar-col">
                   <span className="bar-area">
-                    {!m && <span className="num bar-label">{d.total ? f.number(d.total) : ''}</span>}
+                    {bars.length <= 7 && <span className="num bar-label">{d.total ? f.number(d.total) : ''}</span>}
                     {/* The bars fill the height the panel has, next to the clients' block. */}
                     <span className="bar-stack" style={{ height: `${(d.total / max) * 100}%` }}>
                       {ops.map((o, i) => (d.byOp[o.code] ?? 0) > 0 && <span key={o.code} className="bar-seg" style={{ flexGrow: d.byOp[o.code] ?? 0, background: chartColor(i) }} />)}
                     </span>
                   </span>
-                  <span className="bar-day">{m ? (d.date.endsWith('-01') || Number(d.date.slice(8)) % 7 === 1 ? Number(d.date.slice(8)) : '') : f.date(d.date, { weekday: 'short' })}</span>
+                  <span className="bar-day">{barLabel(d.date, i)}</span>
                 </div>
               ))}
             </div>
@@ -135,7 +161,7 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
             <div className="visually-hidden"><table>
               <caption>{t('ov.byDayCaption')}</caption>
               <thead><tr><th scope="col">{t('ov.day')}</th>{ops.map((o) => <th key={o.code} scope="col">{o.name}</th>)}</tr></thead>
-              <tbody>{data.perDay.map((d) => <tr key={d.date}><th scope="row">{f.date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}</th>{ops.map((o) => <td key={o.code}>{d.byOp[o.code] ?? 0}</td>)}</tr>)}</tbody>
+              <tbody>{bars.map((d) => <tr key={d.date}><th scope="row">{byWeek ? t('ov.weekFrom', { date: f.date(d.date, { month: 'long', day: 'numeric' }) }) : f.date(d.date, { weekday: 'long', month: 'long', day: 'numeric' })}</th>{ops.map((o) => <td key={o.code}>{d.byOp[o.code] ?? 0}</td>)}</tr>)}</tbody>
             </table></div>
           </div>
         </Panel>

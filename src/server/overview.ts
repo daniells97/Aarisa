@@ -1,10 +1,10 @@
 import { and, eq, gte, inArray, isNotNull, lte, notInArray } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { executionView } from '~/db/schema';
+import { exceptions, executionView, workView } from '~/db/schema';
 import { addDays, weekStart } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
-import { latestHovershipWeek, loadHovershipWeek } from './hovership';
+import { hovershipRange, latestHovershipWeek, loadHovershipWeek } from './hovership';
 import { listOperations } from './ops';
 import { listRuns, rangePay } from './payroll';
 import { loadTforceWeek } from './tforce';
@@ -48,9 +48,11 @@ export function weeksStartingIn(month: string) {
   return out;
 }
 
-const previousMonth = (month: string) => addDays(`${month}-01`, -1).slice(0, 7);
+export type OverviewPeriod = { week?: string; month?: string; from?: string; to?: string };
 
-export type OverviewPeriod = { week?: string; month?: string };
+const daysIn = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) + 1;
+/** Longest date range the overview takes (a year). */
+export const OVERVIEW_MAX_DAYS = 366;
 
 /** Clients in the order of the daily tabs: the first daily-list one, the first report one, then the rest as added. */
 export function overviewOrder<T extends { code: string; driverSource: string }>(ops: T[]) {
@@ -62,10 +64,9 @@ export function overviewOrder<T extends { code: string; driverSource: string }>(
 }
 
 /**
- * Overview for one week, or for a month as the weeks that start in it (each week is whole, so pay and
- * profit come from the same weekly figures; the range shown says which days that covers). Every active
- * client is on it: clients whose report names the driver like Hovership, and clients with a daily list
- * like T-Force.
+ * Overview for one week, a month (the weeks that start in it) or any dates (client request, Dec 9 2026). Every
+ * figure is worked out on exactly those days, so a range of 10 days shows 10 days. Every active client is on
+ * it: clients whose report names the driver like Hovership, and clients with a daily list like T-Force.
  */
 export async function loadOverview(tx: Tx, actor: Actor, today: string, period: OverviewPeriod = {}) {
   assertCan(actor, 'payroll.view');
@@ -74,85 +75,100 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
   const reportOps = ops.filter((o) => o.driverSource === 'report_code');
   const listOps = ops.filter((o) => o.driverSource === 'daily_list');
   const latest = reportOps[0] ? await latestHovershipWeek(tx, today, reportOps[0].code) : weekStart(today);
-  const month = period.month && weeksStartingIn(period.month).length ? period.month : null;
-  const starts = month ? weeksStartingIn(month) : [period.week ?? latest];
+
+  // The dates shown: a range as asked (at most a year), a month's weeks, or one week.
+  let range: { from: string; to: string };
+  let month: string | null = null;
+  let mode: 'week' | 'month' | 'range' = 'week';
+  let weekCount = 1;
+  if (period.from && period.to && period.from <= period.to) {
+    mode = 'range';
+    range = { from: period.from, to: daysIn(period.from, period.to) > OVERVIEW_MAX_DAYS ? addDays(period.from, OVERVIEW_MAX_DAYS - 1) : period.to };
+  } else if (period.month && weeksStartingIn(period.month).length) {
+    mode = 'month'; month = period.month;
+    const starts = weeksStartingIn(period.month);
+    range = { from: starts[0]!, to: addDays(starts.at(-1)!, 6) };
+    weekCount = starts.length;
+  } else {
+    const start = period.week ?? latest;
+    range = { from: start, to: addDays(start, 6) };
+  }
+  const { from, to } = range;
+  const length = daysIn(from, to);
+  // Compared with the same number of days just before.
+  const prev = { from: addDays(from, -length), to: addDays(from, -1) };
   const runs = await listRuns(tx, actor);
 
-  const weekOf = async (start: string) => {
-    const rep = [];
-    for (const o of reportOps) rep.push({ o, w: await loadHovershipWeek(tx, actor, start, o.code) });
-    const list = [];
-    for (const o of listOps) {
-      const w = await loadTforceWeek(tx, actor, start, o.code);
-      // The week's work at the rate valid each day; paid = the days in payments marked paid.
-      const fig = await rangePay(tx, o.code, start, addDays(start, 6));
-      const ratesMissing = fig.missingRates > 0;
-      list.push({ o, w, fig, ratesMissing, pay: ratesMissing ? 0 : fig.payCents });
-    }
-    return { start, rep, list };
-  };
-  const weeks: Awaited<ReturnType<typeof weekOf>>[] = [];
-  for (const st of starts) weeks.push(await weekOf(st));
-  const prevStarts = month ? weeksStartingIn(previousMonth(month)) : [addDays(starts[0]!, -7)];
+  const hov = new Map<string, Awaited<ReturnType<typeof hovershipRange>>>();
+  for (const o of reportOps) hov.set(o.code, await hovershipRange(tx, from, to, o.code));
+  // Daily-list clients: the client's report pieces per day, and what that work pays (rate valid each day).
+  const listData = new Map<string, { perDay: Map<string, number>; routeDays: number; open: number; fig: Awaited<ReturnType<typeof rangePay>> }>();
+  for (const o of listOps) {
+    const recs = await tx.select({ date: workView.date, n: workView.pieces, ex: workView.executionId }).from(workView)
+      .where(and(eq(workView.operationId, o.id), eq(workView.source, 'client_report'), gte(workView.date, from), lte(workView.date, to)));
+    const perDay = new Map<string, number>();
+    for (const r of recs) perDay.set(r.date, (perDay.get(r.date) ?? 0) + r.n);
+    const open = (await tx.select({ id: exceptions.id }).from(exceptions)
+      .where(and(eq(exceptions.operationId, o.id), eq(exceptions.status, 'open'), gte(exceptions.date, from), lte(exceptions.date, to)))).length;
+    listData.set(o.code, { perDay, routeDays: new Set(recs.map((r) => r.ex)).size, open, fig: await rangePay(tx, o.code, from, to) });
+  }
   let prevProfit: number | null = reportOps.length ? 0 : null;
-  for (const st of prevStarts) for (const o of reportOps) {
-    const p = (await loadHovershipWeek(tx, actor, st, o.code)).totals.operationProfitCents;
-    prevProfit = p == null || prevProfit == null ? null : prevProfit + p;
+  for (const o of reportOps) {
+    const p = (await hovershipRange(tx, prev.from, prev.to, o.code)).totals.operationProfitCents;
+    prevProfit = prevProfit == null ? null : prevProfit + p;
   }
   const sum = <T,>(xs: T[], f: (x: T) => number | null | undefined) => xs.reduce((s, x) => s + (f(x) ?? 0), 0);
-  const repOf = (code: string) => weeks.map((w) => w.rep.find((r) => r.o.code === code)!);
-  const listOf = (code: string) => weeks.map((w) => w.list.find((r) => r.o.code === code)!);
 
   // People who worked in the period: everyone on a day's list or report who wasn't marked as not working.
-  const range = { from: starts[0]!, to: addDays(starts[starts.length - 1]!, 6) };
   const worked = await tx.selectDistinct({ op: executionView.operationId, driver: executionView.payeeDriverId }).from(executionView)
-    .where(and(inArray(executionView.operationId, ops.map((o) => o.id)), gte(executionView.date, range.from), lte(executionView.date, range.to),
+    .where(and(inArray(executionView.operationId, ops.map((o) => o.id)), gte(executionView.date, from), lte(executionView.date, to),
       isNotNull(executionView.payeeDriverId), notInArray(executionView.status, ['off', 'no_driver'])));
-  const peopleOf = async (code: string) => new Set(worked.filter((x) => x.op === ops.find((o) => o.code === code)!.id).map((x) => x.driver!));
+  const peopleOf = (code: string) => new Set(worked.filter((x) => x.op === ops.find((o) => o.code === code)!.id).map((x) => x.driver!));
 
   const opFigures: OverviewOp[] = await Promise.all(ops.map(async (o) => {
     const base = { code: o.code, name: o.name, op: o.op, payCycle: o.payCycle, termsDays: o.paymentTermsDays, settlementKind: o.weeklySettlementKind };
     if (o.driverSource === 'report_code') {
-      const ws = repOf(o.code).map((r) => r.w);
-      const profit = ws.some((w) => w.totals.operationProfitCents == null) ? null : sum(ws, (w) => w.totals.operationProfitCents);
+      const h = hov.get(o.code)!;
+      const x = h.totals;
       return {
         ...base, kind: 'report_code' as const,
-        units: sum(ws, (w) => (w.totals.t13 ?? 0) + (w.totals.t4 ?? 0)),
-        routeDays: sum(ws, (w) => w.totals.rows),
-        revenueCents: showMoney ? sum(ws, (w) => (w.totals.revenueCents ?? 0) + (w.totals.stemCents ?? 0)) : null,
-        driversCents: sum(ws, (w) => w.totals.driverPayCents),
-        profitCents: showMoney ? profit : null,
-        bonusCents: sum(ws, (w) => w.totals.bonusCents),
+        units: x.t13 + x.t4,
+        routeDays: x.rows,
+        revenueCents: showMoney ? x.revenueCents + x.stemCents : null,
+        driversCents: x.driverPayCents,
+        profitCents: showMoney ? x.operationProfitCents : null,
+        bonusCents: x.bonusCents,
         // The part of the pay on days in payments already marked paid.
-        paidCents: (await rangePay(tx, o.code, starts[0]!, addDays(starts.at(-1)!, 6))).paidCents,
-        drivers: (await peopleOf(o.code)).size,
-        open: 0, ratesMissing: ws.some((w) => w.missingRates > 0), hasData: ws.some((w) => w.drivers.length > 0),
+        paidCents: (await rangePay(tx, o.code, from, to)).paidCents,
+        drivers: peopleOf(o.code).size,
+        open: 0, ratesMissing: h.missingRates.length > 0, hasData: x.rows > 0,
       };
     }
-    const ls = listOf(o.code);
-    const pay = sum(ls, (l) => l.pay);
+    const d = listData.get(o.code)!;
+    const ratesMissing = d.fig.missingRates > 0;
     // Revenue, bonuses and profit once its rates are in.
-    const counted = ls.filter((l) => !l.ratesMissing && l.pay);
-    const known = counted.length > 0;
+    const known = !ratesMissing && d.fig.payCents > 0;
     return {
       ...base, kind: 'daily_list' as const,
-      units: sum(ls, (l) => l.w.summary.pieces),
-      routeDays: sum(ls, (l) => l.w.summary.routeDays),
-      revenueCents: showMoney && known ? sum(counted, (l) => l.fig.revenueCents) : null,
-      driversCents: pay || null,
-      profitCents: showMoney && known ? sum(counted, (l) => l.fig.revenueCents - l.fig.payCents) : null,
-      bonusCents: known ? sum(counted, (l) => l.fig.bonusCents) : null,
-      paidCents: sum(counted, (l) => l.fig.paidCents),
-      drivers: (await peopleOf(o.code)).size,
-      open: sum(ls, (l) => l.w.summary.open), ratesMissing: ls.some((l) => l.ratesMissing), hasData: ls.some((l) => l.w.summary.routeDays > 0),
+      units: [...d.perDay.values()].reduce((a, b) => a + b, 0),
+      routeDays: d.routeDays,
+      revenueCents: showMoney && known ? d.fig.revenueCents : null,
+      driversCents: known ? d.fig.payCents : null,
+      profitCents: showMoney && known ? d.fig.revenueCents - d.fig.payCents : null,
+      bonusCents: known ? d.fig.bonusCents : null,
+      paidCents: known ? d.fig.paidCents : 0,
+      drivers: peopleOf(o.code).size,
+      open: d.open, ratesMissing, hasData: d.routeDays > 0,
     };
   }));
 
-  // The week the "needs" are about: the one shown, or for a month the latest week in it.
-  const focus = weeks[weeks.length - 1]!;
-  const start = focus.start;
+  // The week the "needs" are about: the one shown, or the week of the last day shown.
+  const start = weekStart(to);
+  const focus = {
+    list: await Promise.all(listOps.map(async (o) => ({ o, w: await loadTforceWeek(tx, actor, start, o.code) }))),
+    rep: await Promise.all(reportOps.map(async (o) => ({ o, w: await loadHovershipWeek(tx, actor, start, o.code) }))),
+  };
   const ref = (o: (typeof ops)[number]) => ({ operation: o.code, client: o.name, op: o.op });
-
   // Most urgent first: things that block payroll, then payroll to approve, then money already lost.
   const needs: NeedItem[] = [];
   for (const { o, w } of focus.list) if (w.summary.open) needs.push({ ...ref(o), kind: 'tforce_exceptions', count: w.summary.open, week: start });
@@ -184,12 +200,12 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
     }
   }
 
-  const perDay = weeks.flatMap((w) => Array.from({ length: 7 }, (_, i) => addDays(w.start, i)).map((date) => {
+  const perDay = Array.from({ length }, (_, i) => addDays(from, i)).map((date) => {
     const byOp: Record<string, number> = {};
-    for (const { o, w: hw } of w.rep) byOp[o.code] = hw.drivers.flatMap((d) => d.days).filter((x) => x.date === date).reduce((s, x) => s + x.t13 + x.t4, 0);
-    for (const { o, w: tw } of w.list) byOp[o.code] = tw.days.includes(date) ? tw.dailyTotals[tw.days.indexOf(date)] ?? 0 : 0;
+    for (const o of reportOps) byOp[o.code] = hov.get(o.code)!.days.filter((x) => x.date === date).reduce((s, x) => s + x.t13 + x.t4, 0);
+    for (const o of listOps) byOp[o.code] = listData.get(o.code)!.perDay.get(date) ?? 0;
     return { date, byOp, total: Object.values(byOp).reduce((s, n) => s + n, 0) };
-  }));
+  });
   // Profit of the clients whose numbers are complete (a client still without rates is named apart).
   const withProfit = opFigures.filter((o) => o.profitCents != null);
   const profit = !showMoney || !withProfit.length ? null : sum(withProfit, (o) => o.profitCents);
@@ -197,9 +213,11 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
   const change = (a: number | null, b: number | null) => (a == null || b == null || b === 0 ? null : Math.round(((a - b) / Math.abs(b)) * 100));
 
   return {
-    week: { start: weeks[0]!.start, end: addDays(weeks[weeks.length - 1]!.start, 6) },
+    week: { start: from, end: to },
+    mode,
     month,
-    weeks: starts.length,
+    weeks: weekCount,
+    days: length,
     showMoney,
     needs,
     ops: opFigures,

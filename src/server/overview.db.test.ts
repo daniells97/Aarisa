@@ -86,4 +86,20 @@ describe('overview by month', () => {
       expect(month.figures.packages).toBeGreaterThanOrEqual(week.figures.packages);
       expect(month.figures.routeDays).toBeGreaterThanOrEqual(week.figures.routeDays);
     }));
+
+  it('a date range covers exactly its days and compares with the same number of days before', () =>
+    withRollback(async (tx) => {
+      const week = await loadOverview(tx, actorAs('owner'), '2026-07-01', { week: '2026-06-15' });
+      const same = await loadOverview(tx, actorAs('owner'), '2026-07-01', { from: '2026-06-15', to: '2026-06-21' });
+      expect(same).toMatchObject({ mode: 'range', days: 7, week: { start: '2026-06-15', end: '2026-06-21' } });
+      expect(same.figures).toMatchObject({ packages: week.figures.packages, routeDays: week.figures.routeDays, profitCents: week.figures.profitCents });
+      // Part of the week: three days, fewer packages, and three bars.
+      const part = await loadOverview(tx, actorAs('owner'), '2026-07-01', { from: '2026-06-15', to: '2026-06-17' });
+      expect(part.perDay.map((d) => d.date)).toEqual(['2026-06-15', '2026-06-16', '2026-06-17']);
+      expect(part.figures.packages).toBe(part.perDay.reduce((s, d) => s + d.total, 0));
+      expect(part.figures.packages).toBeLessThan(week.figures.packages);
+      // A range over a year is cut to a year.
+      const long = await loadOverview(tx, actorAs('owner'), '2026-07-01', { from: '2025-01-01', to: '2026-06-30' });
+      expect(long.days).toBe(366);
+    }));
 });

@@ -719,3 +719,9 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 /* Page loading after a click: the old page dims a moment later, the tabs stay sharp (Dec 9 2026). */
 .content > * { transition: opacity .12s ease; }
 .content[data-loading] > :not(.topbar):not(.tabs-review) { opacity: .45; transition-delay: .1s; pointer-events: none; }
+
+/* Overview date range: two dates beside the period choice (Dec 9 2026). */
+.ov-range { gap: 8px; align-items: center; }
+.ov-date { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 14px; }
+.ov-date .input { min-height: 40px; width: auto; }
+@media (max-width: 899px) { .ov-range { width: 100%; display: grid; grid-template-columns: 1fr 1fr; } .ov-date { flex-direction: column; align-items: stretch; } .ov-date .input { min-height: 44px; width: 100%; } }

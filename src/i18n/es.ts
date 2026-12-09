@@ -1619,4 +1619,11 @@ export const es: Record<MessageKey, string> = {
   "ov.generalTitle": "Indicadores generales",
   "ov.noteResolved": "Nota de {name} marcada como resuelta",
   "nav.group.clients": "Clientes",
+  "ov.byRange": "Rango de fechas",
+  "ov.rangeOf": "Del {range} ({days} días)",
+  "ov.upRange": "{pct}% más que los {days} días anteriores",
+  "ov.downRange": "{pct}% menos que los {days} días anteriores",
+  "ov.sameRange": "Igual que los {days} días anteriores",
+  "ov.byWeekChart": "Paquetes por semana",
+  "ov.weekFrom": "Semana del {date}",
 };

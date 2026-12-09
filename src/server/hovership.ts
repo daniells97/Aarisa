@@ -80,6 +80,15 @@ export async function loadHovershipDays(tx: Tx, operationId: string, ctx: Valuat
   return { records, days: [...dayMap.values()], stemCents: await otherRevenueTotal(tx, operationId, from, to) };
 }
 
+/** A Hovership-like client's figures for any dates (the overview's date range): same math as the weekly screen. */
+export async function hovershipRange(tx: Tx, from: string, to: string, operation?: string) {
+  const op = await operationFor(tx, operation, 'report_code');
+  const ctx = await valuationContext(tx, op.id);
+  const rate = await rateFnFor(tx, ctx);
+  const { days, stemCents } = await loadHovershipDays(tx, op.id, ctx, from, to);
+  return hovershipSummary(days, stemCents, rate);
+}
+
 /** Everything the Hovership weekly screen needs for the week starting Monday `start`. */
 export async function loadHovershipWeek(tx: Tx, actor: Actor, start: string, operation?: string) {
   assertCan(actor, 'payroll.view');
