@@ -1875,4 +1875,7 @@ export const es: Record<MessageKey, string> = {
   "pa.goReopened": "Ir a ese pago",
   "error.payment_reopened_other": "Hay un pago reabierto para otras fechas. Apruébalo primero.",
   "pdt.unitsN": "{n} piezas",
+  "form.required": "Completa este campo.",
+  "form.choose": "Elige una opción.",
+  "form.invalid": "Revisa este valor.",
 };

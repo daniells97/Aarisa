@@ -11,6 +11,7 @@ export function useFormat() {
     number: (n: number) => new Intl.NumberFormat(tag).format(n),
     date: (d: string, opts?: Intl.DateTimeFormatOptions) => formatDate(d, tag, opts),
     // Timestamps always in Aarisa's time zone, so server and browser render the same text.
+    time: (iso: string) => new Intl.DateTimeFormat(tag, { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)),
     dateTime: (iso: string) => new Intl.DateTimeFormat(tag, { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)),
   };
 }

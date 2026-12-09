@@ -1,6 +1,7 @@
 import { Outlet, createFileRoute, redirect } from '@tanstack/react-router';
 import { AppShell } from '~/ui';
 import { PageError } from '~/ui/PageError';
+import { FormMessages } from '~/ui/FormMessages';
 
 export const Route = createFileRoute('/_app')({
   beforeLoad: ({ context, location }) => {
@@ -16,6 +17,7 @@ function AppLayout() {
   const { user, session } = Route.useRouteContext();
   return (
     <AppShell user={user} operations={session.operations}>
+      <FormMessages />
       <Outlet />
     </AppShell>
   );

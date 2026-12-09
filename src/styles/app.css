@@ -296,7 +296,8 @@ tr.total-row td { font-weight: 600; border-top: 1px solid var(--line); }
 /* ---------- weekly check ---------- */
 .ex-list { list-style: none; margin: 0; padding: 0; }
 .ex-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line-soft); }
-.ex-actions { padding-left: 36px; }
+.ex-actions { padding-left: 36px; flex-wrap: wrap; }
+.ex-actions .btn { white-space: normal; max-width: 100%; min-height: 40px; padding-top: 6px; padding-bottom: 6px; line-height: 1.2; text-align: center; }
 @media (max-width: 899px) { .ex-actions { padding-left: 0; } .ex-actions .btn { flex: 1 1 140px; white-space: normal; max-width: 100%; min-height: 44px; padding-top: 6px; padding-bottom: 6px; line-height: 1.2; text-align: center; } }
 .grid-table td.cell, .grid-table th.cell { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
 .grid-table td.empty { color: var(--ink-4); }
@@ -887,3 +888,18 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
   .pa-person-do .btn, .pa-person-do > button { padding: 0 6px; font-size: 14px; white-space: normal; line-height: 1.15; }
 }
 .pdt-state-m { display: none; }
+
+/* Phones (Dec 9 2026 review): everything you tap is at least 44 px high (CLAUDE.md rule 10). Small buttons keep their
+   smaller text and padding; only the tap area grows. Inline links inside sentences are exempt. */
+@media (max-width: 899px) {
+  .btn, .btn-sm { min-height: 44px; }
+  .top-user .btn, .menu-btn { min-width: 44px; }
+  .phone-brand { min-height: 44px; }
+  .week-nav a { width: 44px; height: 44px; }
+  .input, select.input { min-height: 44px; }
+  .status-btn { min-height: 44px; }
+  a.sub { display: flex; align-items: center; min-height: 44px; }
+  .ex-daylink, .page-head > a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+  .sort-select select.input, .week-nav .input, .seg a, .icon-btn, .sort-chip-x { min-height: 44px; }
+  .icon-btn, .sort-chip-x { min-width: 44px; }
+}

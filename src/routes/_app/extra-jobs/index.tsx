@@ -57,7 +57,7 @@ function JobCard({ job, data }: { job: Job; data: Data }) {
   const [error, setError] = useState<string | null>(null);
   // Dispatchers don't see client money, so "what T-Force pays" is not their item to fix.
   const missing = job.missing.filter((m) => m !== 'client_amount' || data.showMoney);
-  const time = new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(job.createdAt));
+  const time = f.time(job.createdAt);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();

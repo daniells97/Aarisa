@@ -1873,6 +1873,9 @@ export const en = {
   "pa.goReopened": "Go to that payment",
   "error.payment_reopened_other": "A payment for other dates is reopened. Approve it first.",
   "pdt.unitsN": "{n} pieces",
+  "form.required": "Fill in this field.",
+  "form.choose": "Choose an option.",
+  "form.invalid": "Check this value.",
 } as const;
 
 export type MessageKey = keyof typeof en;

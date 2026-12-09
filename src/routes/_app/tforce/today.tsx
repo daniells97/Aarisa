@@ -175,7 +175,7 @@ function TodayPage() {
 
   const sourceText = (r: Row) => {
     if (!r.source || r.status === 'proposed') return t(r.contractorRoute ? 'td.src.contractor' : 'td.src.usual');
-    const time = r.updatedAt ? new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(r.updatedAt)) : '';
+    const time = r.updatedAt ? f.time(r.updatedAt) : '';
     return t(`td.src.${r.source}` as MessageKey, { time });
   };
 
@@ -321,7 +321,7 @@ function TodayPage() {
     }, 'aarisa.sort.tforce');
   const lines = order.lines;
   const sortLabels = { entry: t('sort.entry'), driver: t('sort.driver'), code: t('sort.code'), route: t('sort.route'), status: t('sort.status') };
-  const sentTime = day.sent ? new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(day.sent.at)) : '';
+  const sentTime = day.sent ? f.time(day.sent.at) : '';
 
   // The status of a row, changeable in place: Confirmed, To confirm, Didn't run today (with Undo).
   const statusOptions = (withOff: boolean) => [
@@ -526,7 +526,7 @@ function TodayPage() {
                 <ol className="change-log">
                   {(allChanges ? day.changes : day.changes.slice(0, FEW_CHANGES)).map((c) => (
                     <li key={c.id}>
-                      <span className="num muted">{new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(c.at))}</span>
+                      <span className="num muted">{f.time(c.at)}</span>
                       <span>
                         {c.route && <><RoutePlate code={c.route} size="sm" />{' '}</>}
                         {c.left ? t('td.leftList', { name: c.from ?? '' })

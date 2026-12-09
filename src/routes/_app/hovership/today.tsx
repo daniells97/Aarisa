@@ -60,7 +60,7 @@ function HovershipTodayPage() {
   const { session } = Route.useRouteContext();
   const canManageTeam = !!session.user && can(session.user.role, 'team.manage');
   const dateLabel = f.date(day.date, { weekday: 'short', month: 'short', day: 'numeric' });
-  const time = (at: string) => new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+  const time = (at: string) => f.time(at);
   const s = day.summary;
   // The new-record line: open when the list is empty, or after "+ Add record".
   const [adding, setAdding] = useState(false);
@@ -217,7 +217,7 @@ function HovershipTodayPage() {
     status: (a, b) => (HRANK[a.status] ?? 9) - (HRANK[b.status] ?? 9),
   }, 'aarisa.sort.hovership');
   const sortLabels = { entry: t('sort.entry'), driver: t('sort.driver'), code: t('hd.sortCode'), route: t('sort.route'), status: t('sort.status') };
-  const sentTime = day.sent ? new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(day.sent.at)) : '';
+  const sentTime = day.sent ? f.time(day.sent.at) : '';
   return (
     <>
       {newPersonDialog}

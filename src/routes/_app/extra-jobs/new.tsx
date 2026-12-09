@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
 import { useLocale, useT, type MessageKey } from '~/i18n';
+import { useFormat } from '~/ui/format';
 import { serviceLabel } from '~/ui/service-label';
 import { todayLA } from '~/domain/dates';
 import { getExtraJobDraft, getExtraJobOptions, saveExtraJob } from '~/server/extra-jobs-fns';
@@ -26,6 +27,7 @@ function NewExtraJob() {
 
 function ExtraJobForm() {
   const t = useT();
+  const f = useFormat();
   const locale = useLocale();
   const { options, draft: draftRes } = Route.useLoaderData();
   const { date: initialDate, payee: initialPayee, from } = Route.useSearch();
@@ -70,9 +72,13 @@ function ExtraJobForm() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // The form has noValidate, so these messages (in the app's language) replace the browser's own.
+    if (!date) return setError(t('error.invalid_date'));
     if (!payee) return setError(t('error.payee_required'));
     if (driverCents == null) return setError(driverCents === undefined ? t('error.invalid_amount') : t('error.driver_amount_required'));
     if (clientCents === undefined) return setError(t('error.invalid_amount'));
+    if (svc?.requiresOrderNumber && !orderNumber.trim()) return setError(t('error.order_number_required'));
+    if (svc?.requiresNote && !note.trim()) return setError(t('error.note_required'));
     setBusy(true);
     try {
       const res = await saveExtraJob({ data: {
@@ -98,13 +104,13 @@ function ExtraJobForm() {
       {draftRes && !draftRes.ok && <p className="notice" role="alert" style={{ margin: 0 }}><WarningDiamond size={22} />{t(`error.${draftRes.code}` as MessageKey)}</p>}
       {draft && (
         <p className="notice notice-ai" style={{ margin: 0 }}>
-          {t(draft.fromVoice ? 'xj.fromVoice' : 'xj.fromText', { time: new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(draft.at)) })}
+          {t(draft.fromVoice ? 'xj.fromVoice' : 'xj.fromText', { time: f.time(draft.at) })}
         </p>
       )}
       {!draft && <ExtraJobTabs to="/extra-jobs/new" contracts={options.contracts} current={options.operation.code} date={date} payee={initialPayee} from={from} />}
       {options.services.length === 0 && <p className="notice notice-info" style={{ margin: 0 }}>{t('xj.noServices', { client: options.operation.name })}</p>}
       <Panel>
-        <form className="panel-body stack xj-form" style={{ paddingTop: 20 }} onSubmit={submit}>
+        <form className="panel-body stack xj-form" style={{ paddingTop: 20 }} onSubmit={submit} noValidate>
           <fieldset className="svc-toggles">
             <legend>{t('xj.service')}</legend>
             {options.services.map((s) => (

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useT } from '~/i18n';
+import { useFormat } from './format';
 import { Button } from './Button';
 import { Sheet } from './Dialog';
 
@@ -15,8 +16,9 @@ export function SendListDialog({ recipients, people, withoutCode, sentAt, change
   onSend: () => Promise<void>; onClose: () => void;
 }) {
   const t = useT();
+  const f = useFormat();
   const [busy, setBusy] = useState(false);
-  const time = sentAt ? new Intl.DateTimeFormat(undefined, { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(sentAt)) : '';
+  const time = sentAt ? f.time(sentAt) : '';
   return (
     <Sheet open onClose={onClose} title={t(sentAt ? 'send.titleAgain' : 'send.title')}
       footer={<>

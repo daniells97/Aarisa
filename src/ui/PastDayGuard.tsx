@@ -79,10 +79,13 @@ export function PastDayGuard({ date, canEdit, client, payroll, children }: { dat
             {old && <p style={{ margin: 0 }}>{t('past.body', { days: daysBack })}</p>}
             {risky && (
               <div className="notice" role="note">
-                <strong>{t('past.riskyTitle')}</strong>
-                <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-                  {payroll.crossed && <li>{t('past.crossed', { client })}</li>}
-                </ul>
+                {/* One block: .notice lays its children out in a row, which squeezed the title and the list side by side. */}
+                <div>
+                  <strong>{t('past.riskyTitle')}</strong>
+                  <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+                    {payroll.crossed && <li>{t('past.crossed', { client })}</li>}
+                  </ul>
+                </div>
               </div>
             )}
             {risky && <CheckField label={t('past.understand')} checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />}
