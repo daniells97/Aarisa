@@ -4,12 +4,15 @@
 export type Payee = { driverId: string; contractorId?: null } | { contractorId: string; driverId?: null };
 
 export interface ReportRow { date: string; route: string; pieces: number }
-export interface ListEntry { date: string; route: string; payee: Payee | null; rawName: string | null }
+/** `status` 'proposed' = the usual driver suggested and nobody confirmed it. */
+export interface ListEntry { date: string; route: string; payee: Payee | null; rawName: string | null; status?: string }
 
 export type CheckException =
   | { type: 'no_driver'; date: string; route: string; pieces: number }
   | { type: 'unknown_name'; date: string; route: string; pieces: number; rawName: string }
   | { type: 'no_pieces'; date: string; route: string; payee: Payee }
+  // The client reported the day and the list still has it "to confirm" (client request, Dec 9 2026).
+  | { type: 'unconfirmed'; date: string; route: string; pieces: number; payee: Payee }
   | { type: 'low_pieces'; date: string; route: string; pieces: number; payee: Payee | null; median: number; low: number; high: number };
 
 export interface Matched { date: string; route: string; pieces: number; payee: Payee }
@@ -48,6 +51,7 @@ export function crossCheck(report: ReportRow[], list: ListEntry[], history: Repo
       else exceptions.push({ type: 'no_driver', date: r.date, route: r.route, pieces: r.pieces });
     } else {
       matched.push({ ...r, payee });
+      if (entry?.status === 'proposed') exceptions.push({ type: 'unconfirmed', date: r.date, route: r.route, pieces: r.pieces, payee });
     }
     const sample = usual.get(r.route) ?? [];
     const m = median(sample);

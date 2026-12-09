@@ -620,3 +620,7 @@ li.new-record { background: var(--brand-tint); display: flex; flex-direction: co
 .tabs.tabs-review .rv-ready { color: var(--green); }
 .tabs.tabs-review a[aria-current='page'] .rv-state { color: rgba(255, 255, 255, .88); }
 @media (max-width: 899px) { .tabs.tabs-review a { align-items: center; text-align: center; min-height: 52px; } }
+
+/* Weekly check grid: the week total stays in view while the days scroll beside the exceptions panel. */
+.grid-table th:last-child, .grid-table td:last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line-soft); }
+.grid-table tfoot td:last-child, .grid-table tfoot th:last-child { background: var(--surface); }

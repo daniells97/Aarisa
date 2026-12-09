@@ -54,6 +54,7 @@ export const resolveException = createServerFn({ method: 'POST' })
     resolution: z.discriminatedUnion('action', [
       z.object({ action: z.literal('assign'), payee: z.union([z.object({ driverId: uuid }), z.object({ contractorId: uuid })]) }),
       z.object({ action: z.literal('not_ours') }),
+      z.object({ action: z.literal('move'), toRouteId: uuid }),
       z.object({ action: z.literal('pay_as_reported') }),
       z.object({ action: z.literal('pay_other'), payQuantity: z.number().int().min(0).max(100_000) }),
       z.object({

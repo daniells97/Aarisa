@@ -15,7 +15,19 @@ type Week = Awaited<ReturnType<typeof getTforceWeek>>;
 type Ex = Week['exceptions'][number];
 
 /** One open exception with the resolutions spec §5.3 allows for its type. Used on desktop and phone. */
-export function ExceptionCard({ ex, week }: { ex: Ex; week: Week }) {
+/** The open exceptions; a "wrong driver code" pair shows as one card until someone says they're separate. */
+export function ExceptionList({ items, week }: { items: Ex[]; week: Week }) {
+  const [split, setSplit] = useState<Set<string>>(new Set());
+  return (
+    <ul className="ex-list">
+      {items.filter((e) => !e.pairedWith || split.has(e.pairedWith)).map((e) => (
+        <ExceptionCard key={e.id} ex={e} week={week} split={split.has(e.id)} onSplit={() => setSplit((x) => new Set(x).add(e.id))} />
+      ))}
+    </ul>
+  );
+}
+
+export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; week: Week; split?: boolean; onSplit?: () => void }) {
   const t = useT();
   const f = useFormat();
   const router = useRouter();
@@ -44,7 +56,11 @@ export function ExceptionCard({ ex, week }: { ex: Ex; week: Week }) {
     case 'unknown_name':
       title = t('wk.ex.unknown_name', { day }); body = t('wk.ex.unknown_name.body', { pieces: ex.pieces ?? 0, name: ex.rawName ?? '' }); break;
     case 'no_driver':
-      title = t('wk.ex.no_driver', { day }); body = t('wk.ex.no_driver.body', { pieces: ex.pieces ?? 0 }); break;
+      title = t('wk.ex.no_driver', { day });
+      body = ex.listOff ? t('wk.ex.no_driver.off', { pieces: ex.pieces ?? 0, client: week.operation.name }) : t('wk.ex.no_driver.body', { pieces: ex.pieces ?? 0 });
+      break;
+    case 'unconfirmed':
+      title = t('wk.ex.unconfirmed', { day }); body = t('wk.ex.unconfirmed.body', { pieces: ex.pieces ?? 0, driver: ex.payee ?? '', client: week.operation.name }); break;
     case 'low_pieces': {
       title = ex.pieces === 1 ? t('wk.ex.low_pieces.one', { day }) : t('wk.ex.low_pieces', { day, pieces: ex.pieces ?? 0 });
       const parts = [];
@@ -55,6 +71,14 @@ export function ExceptionCard({ ex, week }: { ex: Ex; week: Week }) {
     }
     default:
       title = t('wk.ex.no_pieces', { day }); body = t('wk.ex.no_pieces.body', { driver: ex.payee ?? '', client: week.operation.name });
+  }
+  // Wrong driver code: one person on a code the client didn't report, one reported code with nobody on it.
+  const pair = ex.type === 'no_pieces' && !split && ex.moveTo.length === 1 ? ex.moveTo[0]! : null;
+  if (pair) {
+    title = t('wk.ex.wrongCode', { day });
+    body = t('wk.ex.wrongCode.body', { driver: ex.payee ?? '', from: ex.route, to: pair.route, pieces: pair.pieces, client: week.operation.name });
+  } else if (ex.type === 'no_pieces' && ex.moveTo.length > 1) {
+    body += ` ${t('wk.ex.moveHint', { client: week.operation.name, codes: ex.moveTo.map((m) => m.route).join(', ') })}`;
   }
 
   const can = week.canResolve;
@@ -67,8 +91,21 @@ export function ExceptionCard({ ex, week }: { ex: Ex; week: Week }) {
           <p style={{ margin: '6px 0 0', color: 'var(--ink-3)' }}>{body}</p>
         </div>
       </div>
-      {can && !assigning && !piecesForm && (
+      {can && !assigning && !piecesForm && pair && (
         <div className="row ex-actions">
+          <Button variant="primary" disabled={busy} onClick={() => resolve({ action: 'move', toRouteId: pair.routeId }, 'wk.resolved.moved')}>{t('wk.moveTo', { driver: ex.payee ?? '', to: pair.route })}</Button>
+          <Button disabled={busy} onClick={onSplit}>{t('wk.notSame')}</Button>
+        </div>
+      )}
+      {can && !assigning && !piecesForm && !pair && (
+        <div className="row ex-actions">
+          {ex.type === 'unconfirmed' && ex.payeeRef && <>
+            <Button variant="primary" disabled={busy} onClick={() => resolve({ action: 'assign', payee: ex.payeeRef!.driverId ? { driverId: ex.payeeRef!.driverId } : { contractorId: ex.payeeRef!.contractorId! } }, 'wk.resolved.confirmed')}>{t('wk.confirmDriver', { driver: ex.payee ?? '' })}</Button>
+            <Button disabled={busy} onClick={() => setAssigning(true)}>{t('wk.assignOther')}</Button>
+          </>}
+          {ex.type === 'no_pieces' && ex.moveTo.length > 1 && ex.moveTo.map((m) => (
+            <Button key={m.routeId} disabled={busy} onClick={() => resolve({ action: 'move', toRouteId: m.routeId }, 'wk.resolved.moved')}>{t('wk.moveTo', { driver: ex.payee ?? '', to: m.route })}</Button>
+          ))}
           {(ex.type === 'unknown_name' || ex.type === 'no_driver') && <>
             <Button variant="primary" onClick={() => setAssigning(true)}>{t('wk.assign')}</Button>
             <Button disabled={busy} onClick={() => resolve({ action: 'not_ours' }, 'wk.resolved.not_ours')}>{t('wk.notOurs')}</Button>

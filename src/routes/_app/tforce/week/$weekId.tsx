@@ -8,7 +8,7 @@ import type { ImportOutcome } from '~/server/imports';
 import { Button, Figures, Icon, ImportNotice, PageHead, Panel, ReadingSteps, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
 import { ReviewTabs } from '~/ui/ReviewTabs';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
-import { ExceptionCard, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
+import { ExceptionList, ResolvedList, NoPiecesBulk } from '~/ui/TforceExceptions';
 
 type Week = Awaited<ReturnType<typeof getTforceWeek>>;
 
@@ -92,6 +92,10 @@ function WeeklyCheck() {
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('wk.upload')} />
       {error && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{error}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('wk.locked')}</p>}
+      {hasReport && week.noCode.length > 0 && (() => {
+        const list = week.noCode.map((p) => `${p.name} (${f.date(p.date, { weekday: 'short', day: 'numeric' })})`).join(', ');
+        return <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={22} />{week.noCode.length === 1 ? t('wk.noCodeOne', { list }) : t('wk.noCode', { count: week.noCode.length, list })}</p>;
+      })()}
 
       {reading ? <ReadingSteps fileName={reading} />
         : outcome?.status === 'layout_changed' ? (
@@ -128,7 +132,7 @@ function WeeklyCheck() {
           <Grid week={week} />
           <Panel title={t('wk.exceptions')} id="exceptions" aside={open.length > 0 && <span className="muted">{t('wk.openCount', { count: open.length })}</span>}>
             {open.length === 0 ? <p className="panel-body muted" style={{ margin: 0 }}>{t('wk.noExceptions')}</p> : (
-              <><NoPiecesBulk week={week} /><ul className="ex-list">{open.map((e) => <ExceptionCard key={e.id} ex={e} week={week} />)}</ul></>
+              <><NoPiecesBulk week={week} /><ExceptionList items={open} week={week} /></>
             )}
             {open.some((e) => e.type === 'low_pieces' || e.type === 'no_pieces') && <p className="panel-body muted" style={{ margin: 0, paddingTop: 12, fontSize: 13.5 }}>{t('wk.askHint', { client: week.operation.name })}</p>}
             <ResolvedList items={week.exceptions.filter((e) => e.status === 'resolved')} />

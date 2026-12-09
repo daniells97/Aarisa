@@ -38,7 +38,7 @@ export const executionStatusEnum = core.enum('execution_status', [
 ]);
 export const exceptionTypeEnum = core.enum('exception_type', [
   'no_driver', 'unknown_name', 'no_pieces', 'low_pieces', 'unknown_driver_code', 'missing_rate',
-  'negative_margin',
+  'negative_margin', 'unconfirmed',
 ]);
 export const exceptionStatusEnum = core.enum('exception_status', ['open', 'resolved']);
 export const resolutionEnum = core.enum('resolution', [

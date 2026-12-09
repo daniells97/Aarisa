@@ -6,7 +6,7 @@ import { can } from '~/domain/permissions';
 import { crossCheck, pieceGrid, type CheckException, type ListEntry, type Payee, type ReportRow } from '~/domain/tforce';
 import { assertCan, type Actor } from './actor';
 import { audit, type AuditEntry } from './audit';
-import { assignRoute, type PayeeInput } from './daily';
+import { assignRoute, moveToCode, type PayeeInput } from './daily';
 import { RuleError } from './errors';
 import { assertNotLocked, getOperation, lockedPeriodStarts, operationFor } from './ops';
 import { payeeNameMaps, routeOwners } from './people';
@@ -44,7 +44,7 @@ export async function runWeeklyCheck(tx: Tx, actor: Actor, operation: string, st
 
   const toRow = (w: typeof records[number]): ReportRow => ({ date: w.date, route: codeOf.get(w.routeId!)!, pieces: w.pieces });
   const list: ListEntry[] = assignments.map((a) => ({
-    date: a.date, route: codeOf.get(a.routeId)!, rawName: a.rawName,
+    date: a.date, route: codeOf.get(a.routeId)!, rawName: a.rawName, status: a.status,
     payee: a.driverId ? { driverId: a.driverId } : a.contractorId ? { contractorId: a.contractorId } : null,
   }));
   // The low-pieces threshold is a rule of the contract (open question 12), in basis points.
@@ -53,7 +53,7 @@ export async function runWeeklyCheck(tx: Tx, actor: Actor, operation: string, st
   const trail: AuditEntry[] = [];
 
   // Reconcile exceptions: new ones open, open ones no longer found close as fixed in the daily list.
-  const current = await tx.select().from(exceptions).where(and(eq(exceptions.operationId, op.id), eq(exceptions.periodStart, start), inArray(exceptions.type, ['no_driver', 'unknown_name', 'no_pieces', 'low_pieces'])));
+  const current = await tx.select().from(exceptions).where(and(eq(exceptions.operationId, op.id), eq(exceptions.periodStart, start), inArray(exceptions.type, ['no_driver', 'unknown_name', 'no_pieces', 'low_pieces', 'unconfirmed'])));
   const found = new Map(result.exceptions.map((e) => [exKey(e.type, e.date, idOf.get(e.route) ?? null), e]));
   const known = new Set(current.map((e) => exKey(e.type, e.date, e.routeId)));
   for (const [k, e] of found) {
@@ -84,6 +84,7 @@ function detailsOf(e: CheckException) {
     case 'unknown_name': return { pieces: e.pieces, rawName: e.rawName };
     case 'no_pieces': return { payee: e.payee };
     case 'low_pieces': return { pieces: e.pieces, payee: e.payee, median: e.median, low: e.low, high: e.high };
+    case 'unconfirmed': return { pieces: e.pieces, payee: e.payee };
   }
 }
 
@@ -97,6 +98,8 @@ export async function recheckForDate(tx: Tx, actor: Actor, date: string, operati
 export type Resolution =
   | { action: 'assign'; payee: Exclude<PayeeInput, null> }
   | { action: 'not_ours' }
+  // Wrong driver code: the person on this code drove the one the client reported with nobody on it.
+  | { action: 'move'; toRouteId: string }
   | { action: 'pay_as_reported' }
   // The owner sets what the payee is paid for the day instead of what the client reported.
   | { action: 'pay_other'; payQuantity: number }
@@ -107,7 +110,8 @@ const ALLOWED: Record<string, Resolution['action'][]> = {
   no_driver: ['assign', 'not_ours'],
   unknown_name: ['assign', 'not_ours'],
   low_pieces: ['pay_as_reported', 'pay_other', 'ask_client'],
-  no_pieces: ['pay_other', 'ask_client', 'not_ours'],
+  no_pieces: ['pay_other', 'ask_client', 'not_ours', 'move'],
+  unconfirmed: ['assign'],
 };
 
 export async function resolveTforceException(tx: Tx, actor: Actor, exceptionId: string, r: Resolution) {
@@ -129,6 +133,16 @@ export async function resolveTforceException(tx: Tx, actor: Actor, exceptionId: 
       return after!;
     }
     throw new RuleError('still_open');
+  }
+
+  if (r.action === 'move') {
+    // Fixed in the daily list too: the person moves to the reported code, and the re-check closes both exceptions.
+    await moveToCode(tx, actor, { date: ex.date, from: { routeId: ex.routeId! }, to: { routeId: r.toRouteId }, operation: op.code });
+    await runWeeklyCheck(tx, actor, op.code, ex.periodStart);
+    const [after] = await tx.select().from(exceptions).where(eq(exceptions.id, ex.id));
+    if (after!.status !== 'resolved') throw new RuleError('still_open');
+    await tx.update(exceptions).set({ resolvedBy: actor.userId }).where(eq(exceptions.id, ex.id));
+    return after!;
   }
 
   const code = (await tx.select({ code: routes.code }).from(routes).where(eq(routes.id, ex.routeId!)))[0]?.code ?? '';
@@ -204,7 +218,27 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
     bases.set(e.id, { reported: b.reported, usual: b.usual, suggestedQuantity: b.suggestedQuantity, clientRateCents: money ? b.clientRateCents : null, payeeRateCents: money ? b.payeeRateCents : null, hasPayee: !!b.execution?.payeeId });
   }
 
+  // How each code stood on the daily list (a "didn't run" code the client still reported reads differently).
+  const listRows = await tx.select().from(executionView).where(and(eq(executionView.operationId, op.id), eq(executionView.kind, 'route'), gte(executionView.date, start), lte(executionView.date, end)));
+  const listStatus = new Map(listRows.filter((a) => a.routeId).map((a) => [`${a.routeId}|${a.date}`, a.status]));
+  // People on the list with no driver code: the report can't find them, so they aren't paid (client request, Dec 9 2026).
+  const noCode = listRows.filter((a) => !a.routeId && a.payeeDriverId && a.status !== 'off')
+    .map((a) => ({ date: a.date, name: dName.get(a.payeeDriverId!) ?? '' })).sort((x, y) => x.date.localeCompare(y.date) || x.name.localeCompare(y.name));
+  // Wrong driver code: on the same day someone is on a code the client didn't report, and the client reported a code
+  // with nobody on it. One of each → one card that moves the person; more → the reported codes are offered.
+  const pairOf = new Map<string, { noDriverId: string; route: string; routeId: string; pieces: number }[]>();
+  const pairedWith = new Map<string, string>();
+  for (const d of days) {
+    const np = open.filter((e) => e.date === d && e.type === 'no_pieces');
+    const nd = open.filter((e) => e.date === d && e.type === 'no_driver');
+    if (!np.length || !nd.length) continue;
+    const offers = nd.map((e) => ({ noDriverId: e.id, route: codeOf.get(e.routeId!) ?? '', routeId: e.routeId!, pieces: (e.details as { pieces?: number })?.pieces ?? 0 }));
+    for (const e of np) pairOf.set(e.id, offers);
+    if (np.length === 1 && nd.length === 1) pairedWith.set(nd[0]!.id, np[0]!.id);
+  }
+
   return {
+    noCode,
     week: { start, end }, days: shownDays, locked,
     canImport: can(actor.role, 'reports.import'),
     canResolve: can(actor.role, 'exceptions.clear') && !locked,
@@ -233,6 +267,9 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
         id: e.id, type: e.type, status: e.status, resolution: e.resolution, date: e.date, route: codeOf.get(e.routeId!) ?? '',
         pieces: d.pieces ?? null, rawName: d.rawName ?? null, payee: payeeName(d.payee ?? null), low: d.low ?? null, high: d.high ?? null,
         dayBefore: before, dayAfter: after, note: d.note ?? null, basis: bases.get(e.id) ?? null,
+        payeeRef: d.payee ?? null,
+        listOff: listStatus.get(`${e.routeId}|${e.date}`) === 'off',
+        moveTo: pairOf.get(e.id) ?? [], pairedWith: pairedWith.get(e.id) ?? null,
       };
     }),
     options: {
