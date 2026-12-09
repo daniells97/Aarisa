@@ -63,6 +63,10 @@ describe('payroll by driver (server)', () => {
       const reopened = await loadPayrollDetail(tx, owner, range);
       expect(reopened.payments[0]!.open?.reopened).toBe(true);
       expect(reopened.deductedOnOpen[loan.id]).toBe(20_00);
+      // While it is reopened, other dates can't be approved (that would move it).
+      await expect(approvePayDates(tx, owner, { from: '2026-06-22', to: '2026-06-28', operation: 'hovership', expectedCents: 0, deductions: [] })).rejects.toMatchObject({ code: expect.stringMatching(/payment_reopened_other|total_changed|nothing_to_pay/) });
+      const other = await loadPayrollDetail(tx, owner, { from: '2026-06-22', to: '2026-06-28', operation: 'hovership' });
+      if (other.payments[0]?.unpaidCents) await expect(approvePayDates(tx, owner, { from: '2026-06-22', to: '2026-06-28', operation: 'hovership', expectedCents: other.payments[0].unpaidCents, deductions: [] })).rejects.toMatchObject({ code: 'payment_reopened_other' });
       await setDayBonus(tx, owner, { operation: 'hovership', date: day.date, driverId: person.driverId!, bonusCents: day.bonusCents + 5_00 });
       const again = await loadPayrollDetail(tx, owner, range);
       const res2 = await approvePayDates(tx, owner, { ...range, expectedCents: again.payments[0]!.unpaidCents, deductions: [{ loanId: loan.id, amountCents: 20_00 }] });

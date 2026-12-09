@@ -1856,6 +1856,22 @@ export const en = {
   "pa.rateMissing": "No {service} rate since {date} ({count} records)",
   "pa.addRate": "Add this rate",
   "pd.leadRange": "{client} · {range}.",
+  "pdt.showAll": "Show everyone",
+  "pdt.only.bonus": "With bonuses",
+  "pdt.only.extra": "With extra jobs",
+  "pdt.only.repaid": "With loans taken back",
+  "pdt.only.owes": "Who owe",
+  "pa.extraOne": "1 job",
+  "pa.extraMany": "{n} jobs",
+  "pdt.mark.bonus": "Bonus {amount}",
+  "pdt.mark.extra": "{n} extras {amount}",
+  "pdt.mark.extraOne": "1 extra {amount}",
+  "pdt.mark.owes": "Owes {amount}",
+  "pdt.mark.repaid": "−{amount} taken back",
+  "pdt.mark.notRepaid": "(nothing taken back on these dates)",
+  "pa.blockReopened": "A payment for {range} is reopened. Approve it first.",
+  "pa.goReopened": "Go to that payment",
+  "error.payment_reopened_other": "A payment for other dates is reopened. Approve it first.",
 } as const;
 
 export type MessageKey = keyof typeof en;

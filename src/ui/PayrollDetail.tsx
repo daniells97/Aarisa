@@ -49,7 +49,11 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   const go = (s: { from?: string; to?: string; client?: string }) =>
     void navigate({ to: '/payroll', search: (prev: Record<string, unknown>) => ({ ...prev, ...s }) as never });
   const today = todayLA();
-  const shown = q.trim() ? data.people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) : data.people;
+  // Tapping Bonuses, Extra jobs, Loans taken back or Still owed shows only those people (client request, Dec 9 2026).
+  const [only, setOnly] = useState<Only | null>(null);
+  const byName = q.trim() ? data.people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) : data.people;
+  const shown = only ? byName.filter(ONLY[only]) : byName;
+  const pick = (k: Only) => setOnly((v) => (v === k ? null : k));
   const T = data.totals;
   const range = data.from === data.to ? f.date(data.from, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
     : `${f.date(data.from, { day: 'numeric', month: 'short' })} – ${f.date(data.to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
@@ -104,12 +108,24 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
             { label: t('pdt.f.approved'), value: f.money(T.approvedCents), note: t('pdt.f.approvedNote') },
             { label: t('pdt.f.notApproved'), value: f.money(T.notApprovedCents), note: t('pdt.f.notApprovedNote') },
           ]} />
-          <Figures items={[
-            { label: t('pdt.f.work'), value: f.money(T.workCents), note: t('pdt.f.units', { n: f.number(T.units) }) },
-            { label: t('pdt.f.bonus'), value: f.money(T.bonusCents) },
-            { label: t('pdt.f.extras'), value: f.money(T.extraCents) },
-            { label: t('pdt.f.repaid'), value: f.money(T.repaidCents ? -T.repaidCents : 0), note: T.owedCents ? t('pdt.f.owed', { amount: f.money(T.owedCents) }) : undefined },
-          ]} />
+          <div className="figures">
+            <div className="figure">
+              <span className="figure-label">{t('pdt.f.work')}</span>
+              <span className="figure-value">{f.money(T.workCents)}</span>
+              <span className="muted" style={{ fontSize: 13.5 }}>{t('pdt.f.units', { n: f.number(T.units) })}</span>
+            </div>
+            <FilterFigure label={t('pdt.f.bonus')} value={f.money(T.bonusCents)} on={only === 'bonus'} disabled={!T.bonusCents} onClick={() => pick('bonus')} />
+            <FilterFigure label={t('pdt.f.extras')} value={f.money(T.extraCents)} note={T.extraJobs ? t(T.extraJobs === 1 ? 'pa.extraOne' : 'pa.extraMany', { n: f.number(T.extraJobs) }) : undefined}
+              on={only === 'extra'} disabled={!T.extraJobs} onClick={() => pick('extra')} />
+            <div className="figure figure-pair">
+              <FilterFigure inner label={t('pdt.f.repaid')} value={f.money(T.repaidCents ? -T.repaidCents : 0)} on={only === 'repaid'} disabled={!T.repaidCents} onClick={() => pick('repaid')} />
+              {T.owedCents > 0 && (
+                <button type="button" className={only === 'owes' ? 'figure-link on' : 'figure-link'} aria-pressed={only === 'owes'} onClick={() => pick('owes')}>
+                  {t('pdt.f.owed', { amount: f.money(T.owedCents) })}
+                </button>
+              )}
+            </div>
+          </div>
           {T.missingRateDays > 0 && (
             <div className="notice pdt-missing" role="note" style={{ margin: '0 20px 16px' }}><WarningDiamond size={18} />
               <div className="stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
@@ -121,9 +137,10 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
 
         <PaymentsPanel data={data} />
 
-        <Panel title={t('pdt.people', { count: shown.length })}>
+        <Panel title={t('pdt.people', { count: shown.length })}
+          aside={only && <button type="button" className="chip on" onClick={() => setOnly(null)} aria-label={t('pdt.showAll')}>{t(`pdt.only.${only}`)} ✕</button>}>
           {shown.length === 0
-            ? <p className="panel-body muted" style={{ margin: 0 }}>{t(q ? 'pdt.noMatch' : 'pdt.none')}</p>
+            ? <p className="panel-body muted" style={{ margin: 0 }}>{t(q || only ? 'pdt.noMatch' : 'pdt.none')}</p>
             : <ul className="pdt-list">{shown.map((p) => <PersonRow key={p.key} p={p} data={data} many={data.clients.length > 1} />)}</ul>}
           {shown.length > 0 && (
             <div className="pdt-total">
@@ -137,6 +154,50 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   );
 }
 
+
+type Only = 'bonus' | 'extra' | 'repaid' | 'owes';
+const ONLY: Record<Only, (p: Person) => boolean> = {
+  bonus: (p) => p.bonusCents > 0,
+  extra: (p) => p.extras.length > 0,
+  repaid: (p) => p.repaidCents > 0,
+  owes: (p) => (p.loans?.owedCents ?? 0) > 0,
+};
+
+/** A summary figure that filters the people below when tapped. */
+function FilterFigure({ label, value, note, on, disabled, onClick, inner }: { label: string; value: string; note?: string; on: boolean; disabled: boolean; onClick: () => void; inner?: boolean }) {
+  return (
+    <button type="button" className={`${inner ? '' : 'figure '}figure-btn${on ? ' on' : ''}`} aria-pressed={on} disabled={disabled} onClick={onClick}>
+      <span className="figure-label">{label}</span>
+      <span className="figure-value">{value}</span>
+      {note && <span className="muted" style={{ fontSize: 13.5 }}>{note}</span>}
+    </button>
+  );
+}
+
+/**
+ * At most three small marks under a person's name, only when there is something (client request, Dec 9 2026):
+ * bonuses, extra jobs, and a loan — what they owe and what was taken back here, amber while nothing was.
+ */
+function Marks({ p }: { p: Person }) {
+  const t = useT();
+  const f = useFormat();
+  const owed = p.loans?.owedCents ?? 0;
+  if (!p.bonusCents && !p.extras.length && !owed && !p.repaidCents) return null;
+  return (
+    <span className="pdt-marks">
+      {p.bonusCents > 0 && <span className="mark">{t('pdt.mark.bonus', { amount: f.money(p.bonusCents) })}</span>}
+      {p.extras.length > 0 && <span className="mark">{t(p.extras.length === 1 ? 'pdt.mark.extraOne' : 'pdt.mark.extra', { n: f.number(p.extras.length), amount: f.money(p.extraCents) })}</span>}
+      {(owed > 0 || p.repaidCents > 0) && (
+        <span className={p.repaidCents ? 'mark mark-loan' : 'mark mark-owes'}>
+          {owed > 0 && t('pdt.mark.owes', { amount: f.money(owed) })}
+          {owed > 0 && p.repaidCents > 0 && ' · '}
+          {p.repaidCents > 0 && t('pdt.mark.repaid', { amount: f.money(p.repaidCents) })}
+          {owed > 0 && !p.repaidCents && <span className="visually-hidden"> {t('pdt.mark.notRepaid')}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
 
 function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }) {
   const { from, to } = data;
@@ -156,8 +217,9 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
           <span className="sub">
             {p.contractor && `${t('pdt.contractor')} · `}
             {many && `${p.clients.map(clientName).join(', ')} · `}
-            {t('pdt.line', { days: f.number(p.routeDays), units: f.number(p.units) })}{p.extras.length > 0 && ` · ${t(p.extras.length === 1 ? 'pdt.extraOne' : 'pdt.extraMany', { n: f.number(p.extras.length) })}`}
+            {t('pdt.line', { days: f.number(p.routeDays), units: f.number(p.units) })}
           </span>
+          <Marks p={p} />
         </span>
         <span className="pdt-codes" aria-hidden="true">{p.routes.filter((r) => r.code).slice(0, 4).map((r) => <RoutePlate key={`${r.client}${r.code}`} code={r.code} size="sm" />)}</span>
         <Pill tone={STATE_TONE[st]}>{t(STATE_KEY[st])}</Pill>

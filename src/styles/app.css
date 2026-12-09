@@ -849,3 +849,19 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .pa-rates { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; flex-basis: 100%; }
 .pa-rates li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .pdt-missing { align-items: flex-start; }
+
+/* Summary figures that filter the people, and the small marks on each person (Dec 9 2026). */
+.figure-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; border-left: 1px solid var(--line-soft); cursor: pointer; border-radius: 0; }
+.figure-pair .figure-btn { border-left: 0; padding: 0; }
+.figure-btn:hover:not(:disabled) .figure-label, .figure-link:hover { color: var(--brand); text-decoration: underline; }
+.figure-btn:disabled { cursor: default; }
+.figure-btn.on { background: var(--brand-tint); box-shadow: inset 0 -3px 0 var(--brand); }
+.figure-pair .figure-btn.on { box-shadow: none; background: transparent; }
+.figure-pair .figure-btn.on .figure-value { color: var(--brand); }
+.figure-link { margin-top: 2px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13.5px; color: var(--ink-3); text-decoration: underline dotted; cursor: pointer; min-height: 32px; text-align: left; }
+.figure-link.on { color: var(--brand); font-weight: 600; }
+.pdt-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.mark { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; background: var(--surface-2, #eef1f6); color: var(--ink-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.mark-owes { background: var(--amber-tint); color: #7a5300; }
+.mark-loan { background: var(--brand-tint); color: var(--brand); }
+.figures .figure > span.figure-label, .figures .figure > span.figure-value, .figures .figure > span.muted { display: block; }

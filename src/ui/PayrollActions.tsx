@@ -64,7 +64,11 @@ export function PaymentsPanel({ data }: { data: Detail }) {
     <Panel title={t('pa.title')}>
       <ul className="pa-list">
         {data.payments.map((p) => {
-          const why = p.blockers.openExceptions
+          // A payment reopened for other dates: finish it first (approving here would move it).
+          const otherOpen = p.open?.reopened && (p.open.start !== data.from || p.open.end !== data.to) ? p.open : null;
+          const why = otherOpen
+            ? { text: t('pa.blockReopened', { range: range(otherOpen.start, otherOpen.end) }), link: <Link className={buttonClass('secondary', 'sm')} to="/payroll" search={(prev: Record<string, unknown>) => ({ ...prev, from: otherOpen.start, to: otherOpen.end, client: p.operation }) as never}>{t('pa.goReopened')}</Link> }
+            : p.blockers.openExceptions
             ? { text: t(p.blockers.openExceptions === 1 ? 'pa.blockOpenOne' : 'pa.blockOpen', { count: p.blockers.openExceptions }), link: <Link className={buttonClass('secondary', 'sm')} to="/reviews/pending" search={{ from: data.from, to: data.to, client: p.operation } as never}>{t('pa.fixDifferences')}</Link> }
             : p.blockers.missingReport.length
               ? { text: t('pa.blockReport', { days: p.blockers.missingReport.slice(0, 3).map(short).join(', ') + (p.blockers.missingReport.length > 3 ? '…' : '') }), link: <Link className={buttonClass('secondary', 'sm')} to="/reviews/pending" search={{ from: data.from, to: data.to, client: p.operation } as never}>{t('pa.uploadReport')}</Link> }
@@ -79,7 +83,7 @@ export function PaymentsPanel({ data }: { data: Detail }) {
                   <span className="sub">{p.unpaidDays
                     ? t('pa.toPayLine', { days: f.number(p.unpaidDays), people: f.number(p.people), range: range(data.from, data.to) })
                     : t('pa.allPaid', { range: range(data.from, data.to) })}</span>
-                  {p.open?.reopened && <span className="sub">{t('pa.reopenedNote', { range: range(p.open.start, p.open.end) })}</span>}
+                  {p.open?.reopened && p.open.start === data.from && p.open.end === data.to && <span className="sub">{t('pa.reopenedNote', { range: range(p.open.start, p.open.end) })}</span>}
                 </div>
                 {p.unpaidDays > 0 && <span className="pa-amount num">{f.money(p.unpaidCents)}</span>}
                 {p.unpaidDays > 0 && data.owner && !why && <Button variant="primary" onClick={() => setApproving(p)}>{t('pa.approve')}</Button>}

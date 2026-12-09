@@ -32,10 +32,12 @@ export async function approvePayDates(tx: Tx, actor: Actor, input: { operation: 
   if (unpaid === 0 && !seen.people.some((p) => p.state !== 'paid')) throw new RuleError('nothing_to_pay');
   if (seen.people.some((p) => p.days.some((d) => d.state !== 'paid' && d.missingRate))) throw new RuleError('run_not_ready');
 
+  const open = await openPayment(tx, op.id);
+  // A reopened payment for other dates is finished first: approving these dates must not move it (Dec 9 2026).
+  if (open?.run && (open.period.startDate !== input.from || open.period.endDate !== input.to)) throw new RuleError('payment_reopened_other');
   await approveDays(tx, actor, { operation: op.code, from: input.from, to: input.to });
 
   let runId: string;
-  const open = await openPayment(tx, op.id);
   if (open) {
     runId = `${op.code}-x${open.period.id}`;
     if (open.period.startDate !== input.from || open.period.endDate !== input.to || open.period.includesEarlier) {
