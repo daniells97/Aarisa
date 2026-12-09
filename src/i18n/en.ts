@@ -1872,6 +1872,7 @@ export const en = {
   "pa.blockReopened": "A payment for {range} is reopened. Approve it first.",
   "pa.goReopened": "Go to that payment",
   "error.payment_reopened_other": "A payment for other dates is reopened. Approve it first.",
+  "pdt.unitsN": "{n} pieces",
 } as const;
 
 export type MessageKey = keyof typeof en;

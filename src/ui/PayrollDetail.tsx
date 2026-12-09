@@ -220,6 +220,7 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
             {t('pdt.line', { days: f.number(p.routeDays), units: f.number(p.units) })}
           </span>
           <Marks p={p} />
+          <span className={`pdt-state-m pdt-dot st-${st}`}>{t(STATE_KEY[st])}</span>
         </span>
         <span className="pdt-codes" aria-hidden="true">{p.routes.filter((r) => r.code).slice(0, 4).map((r) => <RoutePlate key={`${r.client}${r.code}`} code={r.code} size="sm" />)}</span>
         <Pill tone={STATE_TONE[st]}>{t(STATE_KEY[st])}</Pill>
@@ -244,20 +245,26 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
           {p.routes.length > 0 && (
             <section>
               <h3 className="pdt-h">{t('pdt.routes')}</h3>
-              <div className="table-wrap"><table className="pdt-table">
+              <div className="table-wrap desktop-only"><table className="pdt-table">
                 <thead><tr><th scope="col">{t('pdt.c.route')}</th>{many && <th scope="col">{t('pdt.c.client')}</th>}<th scope="col" className="r">{t('pdt.c.days')}</th><th scope="col" className="r">{t('pdt.c.units')}</th><th scope="col" className="r">{t('pdt.c.pay')}</th></tr></thead>
                 <tbody>{p.routes.map((r) => (
                   <tr key={`${r.client}|${r.code}`}><td>{r.code ? <RoutePlate code={r.code} /> : <span className="muted">–</span>}</td>{many && <td>{clientName(r.client)}</td>}
                     <td className="r num">{f.number(r.days)}</td><td className="r num">{f.number(r.units)}</td><td className="r num">{f.money(r.payCents)}</td></tr>
                 ))}</tbody>
               </table></div>
+              <ul className="pdt-cards phone-only">{p.routes.map((r) => (
+                <li key={`${r.client}|${r.code}`}>
+                  <span className="pdt-card-main">{r.code ? <RoutePlate code={r.code} size="sm" /> : null}<span>{clientName(r.client)}<span className="sub">{t('pdt.line', { days: f.number(r.days), units: f.number(r.units) })}</span></span></span>
+                  <strong className="num">{f.money(r.payCents)}</strong>
+                </li>
+              ))}</ul>
             </section>
           )}
 
           {p.days.length > 0 && (
             <section>
               <h3 className="pdt-h">{t('pdt.days')}</h3>
-              <div className="table-wrap"><table className="pdt-table">
+              <div className="table-wrap desktop-only"><table className="pdt-table">
                 <thead><tr><th scope="col">{t('pdt.c.date')}</th>{many && <th scope="col">{t('pdt.c.client')}</th>}<th scope="col">{t('pdt.c.route')}</th><th scope="col" className="r">{t('pdt.c.units')}</th><th scope="col" className="r">{t('pdt.c.pay')}</th><th scope="col" className="r">{t('pdt.c.bonus')}</th><th scope="col">{t('pdt.c.state')}</th></tr></thead>
                 <tbody>{p.days.map((d, i) => (
                   <tr key={i}><td>{day(d.date)}</td>{many && <td>{clientName(d.client)}</td>}<td>{d.route ?? '–'}</td>
@@ -267,13 +274,24 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
                     <td><Pill tone={STATE_TONE[d.state]}>{t(STATE_KEY[d.state])}</Pill></td></tr>
                 ))}</tbody>
               </table></div>
+              <ul className="pdt-cards phone-only">{p.days.map((d, i) => (
+                <li key={i}>
+                  <span className="pdt-card-main"><span><strong>{day(d.date)}</strong>
+                    <span className="sub">{[many ? clientName(d.client) : null, d.route, t('pdt.unitsN', { n: f.number(d.units) })].filter(Boolean).join(' · ')}</span></span></span>
+                  <span className="pdt-card-end">
+                    <strong className="num">{d.missingRate && <WarningDiamond size={14} />}{f.money(d.workCents + d.bonusCents)}</strong>
+                    {d.bonusCents > 0 && <span className="sub">{t('pdt.mark.bonus', { amount: f.money(d.bonusCents) })}</span>}
+                    <span className={`pdt-dot st-${d.state}`}>{t(STATE_KEY[d.state])}</span>
+                  </span>
+                </li>
+              ))}</ul>
             </section>
           )}
 
           <section>
             <h3 className="pdt-h">{t('pdt.extras')}</h3>
-            {p.extras.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t('pdt.noExtras')}</p> : (
-              <div className="table-wrap"><table className="pdt-table">
+            {p.extras.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t('pdt.noExtras')}</p> : (<>
+              <div className="table-wrap desktop-only"><table className="pdt-table">
                 <thead><tr><th scope="col">{t('pdt.c.date')}</th>{many && <th scope="col">{t('pdt.c.client')}</th>}<th scope="col">{t('pdt.c.job')}</th><th scope="col" className="r">{t('pdt.c.pay')}</th><th scope="col">{t('pdt.c.state')}</th></tr></thead>
                 <tbody>{p.extras.map((x, i) => (
                   <tr key={i}><td>{day(x.date)}</td>{many && <td>{clientName(x.client)}</td>}
@@ -282,7 +300,14 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
                     <td><Pill tone={STATE_TONE[x.state]}>{t(STATE_KEY[x.state])}</Pill></td></tr>
                 ))}</tbody>
               </table></div>
-            )}
+              <ul className="pdt-cards phone-only">{p.extras.map((x, i) => (
+                <li key={i}>
+                  <span className="pdt-card-main"><span><strong>{serviceLabel({ name: x.service, nameEs: x.serviceEs }, locale)}</strong>
+                    <span className="sub">{[day(x.date), many ? clientName(x.client) : null, x.order ? `#${x.order}` : null, x.note].filter(Boolean).join(' · ')}</span></span></span>
+                  <span className="pdt-card-end"><strong className="num">{f.money(x.payCents)}</strong><span className={`pdt-dot st-${x.state}`}>{t(STATE_KEY[x.state])}</span></span>
+                </li>
+              ))}</ul>
+            </>)}
           </section>
 
           {!p.contractor && (
@@ -291,7 +316,7 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
               {!p.loans ? <p className="muted" style={{ margin: 0 }}>{t('pdt.noLoans')}</p> : (
                 <>
                   <p style={{ margin: '0 0 8px' }}>{t('pdt.loansLine', { owed: f.money(p.loans.owedCents), given: f.money(p.loans.givenCents), repaid: f.money(p.loans.repaidCents) })}</p>
-                  <div className="table-wrap"><table className="pdt-table">
+                  <div className="table-wrap desktop-only"><table className="pdt-table">
                     <thead><tr><th scope="col">{t('pdt.c.given')}</th><th scope="col">{t('pdt.c.kind')}</th><th scope="col" className="r">{t('pdt.c.amount')}</th><th scope="col" className="r">{t('pdt.c.repaidHere')}</th><th scope="col" className="r">{t('pdt.c.left')}</th></tr></thead>
                     <tbody>{p.loans.items.map((l, i) => (
                       <tr key={i}><td>{f.date(l.givenOn, { day: 'numeric', month: 'short', year: 'numeric' })}</td>
@@ -299,6 +324,13 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
                         <td className="r num">{f.money(l.amountCents)}</td><td className="r num">{l.repaidInRangeCents ? f.money(l.repaidInRangeCents) : '–'}</td><td className="r num">{f.money(Math.max(0, l.balanceCents))}</td></tr>
                     ))}</tbody>
                   </table></div>
+                  <ul className="pdt-cards phone-only">{p.loans.items.map((l, i) => (
+                    <li key={i}>
+                      <span className="pdt-card-main"><span><strong>{t(`pdt.kind.${l.kind}` as MessageKey)} · {f.money(l.amountCents)}</strong>
+                        <span className="sub">{[f.date(l.givenOn, { day: 'numeric', month: 'short' }), l.repaidInRangeCents ? t('pdt.mark.repaid', { amount: f.money(l.repaidInRangeCents) }) : null, l.note].filter(Boolean).join(' · ')}</span></span></span>
+                      <span className="pdt-card-end"><span className="sub">{t('pdt.c.left')}</span><strong className="num">{f.money(Math.max(0, l.balanceCents))}</strong></span>
+                    </li>
+                  ))}</ul>
                 </>
               )}
             </section>

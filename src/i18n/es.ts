@@ -1874,4 +1874,5 @@ export const es: Record<MessageKey, string> = {
   "pa.blockReopened": "Hay un pago reabierto del {range}. Apruébalo primero.",
   "pa.goReopened": "Ir a ese pago",
   "error.payment_reopened_other": "Hay un pago reabierto para otras fechas. Apruébalo primero.",
+  "pdt.unitsN": "{n} piezas",
 };

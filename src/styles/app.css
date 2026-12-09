@@ -865,3 +865,25 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .mark-owes { background: var(--amber-tint); color: #7a5300; }
 .mark-loan { background: var(--brand-tint); color: var(--brand); }
 .figures .figure > span.figure-label, .figures .figure > span.figure-value, .figures .figure > span.muted { display: block; }
+
+/* Payroll by driver on a phone (Dec 9 2026): the state sits with the marks, three short buttons in a row, and
+   compact lists instead of tables that were cut on the right. */
+.pdt-cards { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+.pdt-cards li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line-soft); }
+.pdt-cards li:first-child { border-top: 0; }
+.pdt-card-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pdt-card-main .sub { overflow-wrap: anywhere; }
+.pdt-card-end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; flex: none; }
+.pdt-card-end strong { display: inline-flex; gap: 4px; align-items: center; }
+.pdt-dot { font-size: 12.5px; color: var(--ink-3); display: inline-flex; align-items: center; gap: 5px; }
+.pdt-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pdt-dot.st-not_approved { color: #2a5ea8; } .pdt-dot.st-approved { color: #8a5d00; } .pdt-dot.st-paid { color: #1f7a45; }
+@media (max-width: 899px) {
+  .pdt-head { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'name money chev'; align-items: start; }
+  .pdt-head .pill { display: none; }
+  .pdt-name .pdt-state-m { display: inline-flex; }
+  .pdt-chev { align-self: center; }
+  .pa-person-do { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .pa-person-do .btn, .pa-person-do > button { padding: 0 6px; font-size: 14px; white-space: normal; line-height: 1.15; }
+}
+.pdt-state-m { display: none; }
