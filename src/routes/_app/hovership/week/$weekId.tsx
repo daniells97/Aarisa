@@ -17,6 +17,7 @@ import { ReviewPeriod } from '~/ui/ReviewPeriod';
 import { EditMark, RecordEdits, ReportRecord } from '~/ui/ReportRecord';
 import { Dialog } from '~/ui/Dialog';
 import { ApproveDays } from '~/ui/ApproveDays';
+import { DriverDialog, type DriverFormInput } from '~/ui/DriverForm';
 import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 
 type Week = Awaited<ReturnType<typeof getHovershipWeek>>;
@@ -111,9 +112,7 @@ function HovershipWeek() {
         uploadButton={uploadButton} />
 
       {week.drivers.length > 0 && <WeekFigures week={week} />}
-      {week.missingRates > 0 && (
-        <p className="notice" role="alert" style={{ margin: 0 }}><WarningDiamond size={22} />{t('hs.missingRates', { count: week.missingRates })}</p>
-      )}
+      <HovershipExceptions week={week} />
       {week.stemToReview.length > 0 && <StemReview week={week} />}
       {week.drivers.length > 0 ? <DriversTable week={week} /> : !reading && week.importState && <Panel><p className="panel-body" style={{ paddingTop: 20, margin: 0 }}>{t('hs.noData', { client: week.operation.name })}</p></Panel>}
       <RecordEdits operation={week.operation.code} edits={week.edits} />
@@ -232,7 +231,8 @@ function ImportState({ week, range, reading, outcome, onUseColumn, uploadButton 
     );
   }
 
-  if (week.unknownCodes.length > 0) return <PartlyRead week={week} />;
+  // Unknown codes are in the Exceptions panel; no banner above (client request, Dec 9 2026).
+  if (week.unknownCodes.length > 0) return null;
 
   const imp = week.importState;
   const problems = imp?.problems ?? {};
@@ -247,75 +247,98 @@ function ImportState({ week, range, reading, outcome, onUseColumn, uploadButton 
   );
 }
 
-function PartlyRead({ week }: { week: Week }) {
+/** Open exceptions of the week, with the same cards as T-Force (client request, Dec 9 2026). */
+function HovershipExceptions({ week }: { week: Week }) {
   const t = useT();
-  const unknownRows = week.unknownCodes.reduce((s, c) => s + c.days, 0);
-  const total = (week.totals.rows ?? 0) + unknownRows;
+  if (!week.unknownCodes.length && !week.missingRates) return null;
+  const n = week.unknownCodes.length;
   return (
-    <ImportNotice title={t('imp.partialTitle', { read: week.totals.rows ?? 0, total, count: week.unknownCodes.length })}>
-      <p style={{ margin: 0 }}>{t('imp.partialBody')}</p>
-      <div>
+    <Panel title={t('wk.exceptions')} id="exceptions" aside={n > 0 && <span className="muted">{n === 1 ? t('hs.ex.openOne') : t('wk.openCount', { count: n })}</span>}>
+      {week.missingRates > 0 && <p className="ex-note"><WarningDiamond size={18} /><span>{t('hs.missingRates', { count: week.missingRates })}</span></p>}
+      {n > 0 && <ul className="ex-list">
         {week.unknownCodes.map((c) => <UnknownCode key={c.exceptionId} code={c} canResolve={week.canResolve} />)}
-      </div>
-    </ImportNotice>
+      </ul>}
+    </Panel>
   );
 }
 
+/** A driver code the portal doesn't know: a new person (the whole driver form, filled from the report) or someone already there. */
 function UnknownCode({ code, canResolve }: { code: Week['unknownCodes'][number]; canResolve: boolean }) {
   const t = useT();
   const router = useRouter();
   const toast = useToast();
   const [mode, setMode] = useState<'new' | 'match' | null>(null);
-  const [name, setName] = useState(code.name);
   const [driverId, setDriverId] = useState('');
   const [drivers, setDrivers] = useState<{ id: string; fullName: string }[]>([]);
+  const [contractors, setContractors] = useState<{ id: string; name: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const dayText = code.days === 1 ? t('hs.ex.dayOne') : t('hs.ex.days', { count: code.days });
 
-  const openMatch = async () => {
-    setMode('match');
-    const setup = await getSetup();
-    setDrivers(setup.drivers.filter((d) => d.active));
-  };
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const resolution = mode === 'new' ? { action: 'new_driver' as const, fullName: name } : { action: 'match' as const, driverId };
+  const open = async (m: 'new' | 'match') => {
+    setBusy(true);
     try {
-      const res = await resolveHovershipCode({ data: { exceptionId: code.exceptionId, resolution } });
+      const setup = await getSetup();
+      setDrivers(setup.drivers.filter((d) => d.active));
+      setContractors(setup.contractors.filter((c) => c.active));
+      setMode(m);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const done = async () => {
+    toast(t('imp.resolved', { code: code.code }));
+    await router.invalidate();
+  };
+  const saveNew = async (driver: DriverFormInput) => {
+    const res = await resolveHovershipCode({ data: { exceptionId: code.exceptionId, resolution: { action: 'new_driver', fullName: driver.fullName, driver } } });
+    if (!res.ok) return res;
+    return { ok: true as const, value: { id: res.value, name: driver.fullName } };
+  };
+  const submitMatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await resolveHovershipCode({ data: { exceptionId: code.exceptionId, resolution: { action: 'match', driverId } } });
       if (!res.ok) return setError(t(`error.${res.code}` as MessageKey));
-      toast(t('imp.resolved', { code: code.code }));
-      await router.invalidate();
+      await done();
     } catch {
       setError(t('error.generic'));
     }
   };
   return (
-    <div className="code-row">
-      <div>
-        <strong className="num">{code.code}</strong>{code.name && <> · {code.name}</>}
-        <span className="sub">{t('imp.codeSummary', { days: code.days, packages: code.packages })}</span>
+    <li className="ex-card">
+      {mode === 'new' && (
+        <DriverDialog initial={{ fullName: code.name ?? '', hovershipCode: code.code, worksHovership: true, worksTforce: false }} contractors={contractors}
+          save={saveNew} onSaved={done} onClose={() => setMode(null)} />
+      )}
+      <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+        <WarningDiamond size={24} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="row" style={{ gap: 8 }}><span className="code-tag num">{code.code}</span><strong>{t('hs.ex.unknownCode', { code: code.code })}</strong></div>
+          <p style={{ margin: '6px 0 0', color: 'var(--ink-3)' }}>
+            {code.name ? t('hs.ex.unknownCodeBody', { name: code.name, days: dayText, packages: code.packages }) : t('hs.ex.unknownCodeBodyNoName', { days: dayText, packages: code.packages })}
+          </p>
+        </div>
       </div>
-      {canResolve && !mode && (
-        <div className="row">
-          <Button onClick={() => setMode('new')}>{t('imp.addNewDriver')}</Button>
-          <Button onClick={openMatch}>{t('imp.matchDriver')}</Button>
+      {canResolve && mode !== 'match' && (
+        <div className="row ex-actions">
+          <Button variant="primary" disabled={busy} onClick={() => open('new')}>{t('imp.addNewDriver')}</Button>
+          <Button disabled={busy} onClick={() => open('match')}>{t('imp.matchDriver')}</Button>
         </div>
       )}
-      {mode && (
-        <form onSubmit={submit} className="row" style={{ alignItems: 'flex-end' }}>
-          {mode === 'new'
-            ? <TextField label={t('imp.newDriverName', { code: code.code })} required value={name} onChange={(e) => setName(e.target.value)} />
-            : (
-              <SelectField label={t('imp.matchLabel', { code: code.code })} required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
-                <option value="" />
-                {drivers.map((d) => <option key={d.id} value={d.id}>{d.fullName}</option>)}
-              </SelectField>
-            )}
-          <Button type="submit" variant="primary">{t(mode === 'new' ? 'imp.saveNew' : 'imp.saveMatch')}</Button>
+      {mode === 'match' && (
+        <form onSubmit={submitMatch} className="row ex-actions" style={{ alignItems: 'flex-end' }}>
+          <SelectField label={t('imp.matchLabel', { code: code.code })} required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+            <option value="" />
+            {drivers.map((d) => <option key={d.id} value={d.id}>{d.fullName}</option>)}
+          </SelectField>
+          <Button type="submit" variant="primary">{t('imp.saveMatch')}</Button>
           <Button onClick={() => setMode(null)}>{t('common.cancel')}</Button>
           {error && <p role="alert" className="field-error" style={{ margin: 0, flexBasis: '100%' }}>{error}</p>}
         </form>
       )}
-    </div>
+    </li>
   );
 }
 

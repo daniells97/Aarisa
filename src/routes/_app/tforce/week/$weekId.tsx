@@ -95,7 +95,8 @@ function WeeklyCheck() {
         } />
       <ReviewTabs start={week.week.start} version={week} initial={week.reviewTabs} />
       <ReviewPeriod client={week.operation.code} mode="week" from={week.week.start} />
-      {week.olderOpen > 0 && (
+      {/* Without this week's report there's no Exceptions panel: older open differences show here. */}
+      {!hasReport && week.olderOpen > 0 && (
         <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={22} />
           <span>{t(week.olderOpen === 1 ? 'wk.olderOpenOne' : 'wk.olderOpen', { count: week.olderOpen, client: week.operation.name })}{' '}
             <Link to="/reviews/pending" search={{ to: addDays(week.week.start, -1), client: week.operation.code } as never}>{t('wk.olderOpenSee')}</Link></span>
@@ -104,11 +105,6 @@ function WeeklyCheck() {
       <input ref={fileInput} type="file" accept={REPORT_ACCEPT} hidden onChange={onFile} aria-label={t('wk.upload')} />
       {error && <p role="alert" className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{error}</p>}
       {week.locked && <p className="notice notice-info" style={{ margin: 0 }}>{t('wk.locked')}</p>}
-      {hasReport && week.noCode.length > 0 && (() => {
-        const list = week.noCode.map((p) => `${p.name} (${f.date(p.date, { weekday: 'short', day: 'numeric' })})`).join(', ');
-        return <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={22} />{week.noCode.length === 1 ? t('wk.noCodeOne', { list }) : t('wk.noCode', { count: week.noCode.length, list })}</p>;
-      })()}
-
       {reading ? <ReadingSteps fileName={reading} />
         : outcome?.status === 'layout_changed' ? (
           <ImportNotice title={t('imp.layoutTitle')} actions={<>
@@ -143,6 +139,17 @@ function WeeklyCheck() {
         <div className="week-layout">
           <Grid week={week} day={day} onDay={setDay} />
           <Panel title={t('wk.exceptions')} id="exceptions" aside={open.length > 0 && <span className="muted">{t('wk.openCount', { count: week.summary.open })}</span>}>
+            {/* Notes that used to be yellow banners above the page live with the exceptions (client request, Dec 9 2026). */}
+            {week.olderOpen > 0 && (
+              <p className="ex-note"><WarningDiamond size={18} />
+                <span>{t(week.olderOpen === 1 ? 'wk.olderOpenOne' : 'wk.olderOpen', { count: week.olderOpen, client: week.operation.name })}{' '}
+                  <Link to="/reviews/pending" search={{ to: addDays(week.week.start, -1), client: week.operation.code } as never}>{t('wk.olderOpenSee')}</Link></span>
+              </p>
+            )}
+            {week.noCode.length > 0 && (() => {
+              const list = week.noCode.map((p) => `${p.name} (${f.date(p.date, { weekday: 'short', day: 'numeric' })})`).join(', ');
+              return <p className="ex-note"><WarningDiamond size={18} /><span>{week.noCode.length === 1 ? t('wk.noCodeOne', { list }) : t('wk.noCode', { count: week.noCode.length, list })}</span></p>;
+            })()}
             {open.length === 0 ? <p className="panel-body muted" style={{ margin: 0 }}>{t('wk.noExceptions')}</p> : (
               <>
                 {day && <p className="panel-body row" style={{ margin: 0, paddingBottom: 0, gap: 8, justifyContent: 'space-between' }}><strong>{t('wk.dayFilter', { day: f.date(day, { weekday: 'long', day: 'numeric', month: 'short' }) })}</strong><Button size="sm" onClick={() => setDay(null)}>{t('wk.dayFilterAll')}</Button></p>}

@@ -728,3 +728,10 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 /* History tabs sit under the title; on a phone they scroll sideways instead of wrapping (Dec 9 2026). */
 .hist-tabs { margin-top: 4px; }
 @media (max-width: 899px) { .hist-tabs { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; } }
+
+/* A Hovership driver code on an exception card, in the place of T-Force's route plate (Dec 9 2026). */
+.code-tag { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border: 1.5px solid var(--brand); border-radius: 6px; color: var(--brand); font-weight: 700; letter-spacing: .02em; background: var(--surface); }
+
+/* A short note at the top of the Exceptions panel (older open differences, people without a code, missing rates). */
+.ex-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 12px 20px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 14.5px; }
+.ex-note svg { flex: none; margin-top: 2px; }

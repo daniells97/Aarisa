@@ -1655,4 +1655,11 @@ export const es: Record<MessageKey, string> = {
   "hi.m.noneArrived": "No llegó ningún pago de clientes en estas fechas.",
   "hi.m.reference": "Referencia",
   "hi.m.arrivedTotal": "Total recibido",
+  "hs.ex.see": "Ver excepciones",
+  "hs.ex.unknownCode": "El código {code} no está en el portal",
+  "hs.ex.unknownCodeBody": "El reporte lo trae como {name}: {days}, {packages} paquetes. Esas filas entran a la nómina cuando digas quién es.",
+  "hs.ex.unknownCodeBodyNoName": "{days}, {packages} paquetes en el reporte. Esas filas entran a la nómina cuando digas quién es.",
+  "hs.ex.dayOne": "1 día",
+  "hs.ex.days": "{count} días",
+  "hs.ex.openOne": "1 abierta",
 };

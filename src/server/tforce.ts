@@ -6,11 +6,11 @@ import { can } from '~/domain/permissions';
 import { crossCheck, pieceGrid, type CheckException, type ListEntry, type Payee, type ReportRow } from '~/domain/tforce';
 import { assertCan, type Actor } from './actor';
 import { audit, type AuditEntry } from './audit';
-import { assignNewDriver, assignRoute, markOffToday, moveToCode, type PayeeInput } from './daily';
+import { assignNewDriver, assignRoute, markOffToday, moveToCode, setAssignment, type PayeeInput } from './daily';
 import { RuleError } from './errors';
 import { approvedDates } from './approvals';
 import { assertNotLocked, getOperation, allDaysPaid, operationFor } from './ops';
-import { payeeNameMaps, routeOwners } from './people';
+import { createDriverFromReport, payeeNameMaps, routeOwners, type DriverInput } from './people';
 import { refreshWeeklyLines } from './settlements';
 import { importReport, type ImportProblems } from './imports';
 import { claimBasis, openClaim, payQuantityFor } from './claims';
@@ -125,7 +125,7 @@ export type Resolution =
   // The person on the list didn't go out: the day is marked "didn't run" on the daily list too.
   | { action: 'didnt_run' }
   // The name on the list is someone new: create them (to finish setting up later) and put them on the code.
-  | { action: 'new_driver'; fullName: string }
+  | { action: 'new_driver'; fullName: string; driver?: DriverInput }
   | { action: 'pay_as_reported' }
   // The owner sets what the payee is paid for the day instead of what the client reported.
   | { action: 'pay_other'; payQuantity: number }
@@ -164,7 +164,12 @@ export async function resolveTforceException(tx: Tx, actor: Actor, exceptionId: 
   if (r.action === 'didnt_run' || r.action === 'new_driver') {
     // Fixed at the source, the daily list; the re-check closes the exception, which keeps what was decided.
     if (r.action === 'didnt_run') await markOffToday(tx, actor, { date: ex.date, routeId: ex.routeId! });
-    else await assignNewDriver(tx, actor, { date: ex.date, routeId: ex.routeId!, fullName: r.fullName.trim() });
+    else if (r.driver) {
+      // The whole driver form, filled from the list's name: created set up and put on the code.
+      const d = await createDriverFromReport(tx, actor, r.driver, (ex.details as { rawName?: string })?.rawName ?? r.fullName);
+      await setAssignment(tx, actor, { date: ex.date, routeId: ex.routeId!, payee: { driverId: d.id } });
+      r = { ...r, fullName: d.fullName };
+    } else await assignNewDriver(tx, actor, { date: ex.date, routeId: ex.routeId!, fullName: r.fullName.trim() });
     await runWeeklyCheck(tx, actor, op.code, ex.periodStart);
     const [closed] = await tx.select().from(exceptions).where(eq(exceptions.id, ex.id));
     if (closed!.status !== 'resolved') throw new RuleError('still_open');

@@ -80,6 +80,21 @@ describe('Hovership import (server)', () => {
       expect(week.importState?.status).toBe('done');
     }));
 
+  it('a new driver for an unknown code gets the whole driver form, with the code and the report name as alias', () =>
+    withRollback(async (tx) => {
+      await clearHovership(tx);
+      const text = `${header}\n2026-09-07,NEW002,Nuevo Dos,0,30,0,0,0,0,,0,,\n`;
+      await importHovership(tx, owner, { fileName: 'n2.csv', text });
+      const week = await loadHovershipWeek(tx, owner, '2026-09-07');
+      const driver = { fullName: 'Pedro Nuevo Dos', hovershipCode: null, contractorId: null, phone: '510-555-0199', aliases: [], active: true,
+        worksTforce: false, worksHovership: true, email: null, address: '1 Main St', licenseNumber: null, emergencyName: null, emergencyPhone: null };
+      const { driverId } = await resolveUnknownCode(tx, owner, week.unknownCodes[0]!.exceptionId, { action: 'new_driver', fullName: driver.fullName, driver });
+      const d = await driverProfile(tx, driverId, '2026-09-30');
+      expect(d).toMatchObject({ fullName: 'Pedro Nuevo Dos', hovershipCode: 'NEW002', setupComplete: true, phone: '+15105550199', address: '1 Main St' });
+      expect(d!.aliases).toContain('nuevo dos');
+      expect((await loadHovershipWeek(tx, owner, '2026-09-07')).unknownCodes).toEqual([]);
+    }));
+
   it('bonus edits are audited, role-checked and blocked once payroll is approved', () =>
     withRollback(async (tx) => {
       const op = await clearHovership(tx);

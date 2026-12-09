@@ -3,7 +3,7 @@ import type { Tx } from '~/db/client';
 import {
   contractors, driverAffiliations, driverAliases, driverClientCodes, drivers, operations, payees, routeOwnerships, routes,
 } from '~/db/schema';
-import { addDays } from '~/domain/dates';
+import { addDays, todayLA } from '~/domain/dates';
 import type { Actor } from './actor';
 import { audit } from './audit';
 import { RuleError } from './errors';
@@ -334,4 +334,15 @@ export async function payeeNameMaps(tx: Tx) {
   const d = await tx.select({ id: drivers.id, name: payees.displayName }).from(drivers).innerJoin(payees, eq(payees.id, drivers.payeeId));
   const c = await tx.select({ id: contractors.id, name: payees.displayName }).from(contractors).innerJoin(payees, eq(payees.id, contractors.payeeId));
   return { driver: new Map(d.map((x) => [x.id, x.name])), contractor: new Map(c.map((x) => [x.id, x.name])) };
+}
+
+/**
+ * A person created from a client report (T-Force name on the list, Hovership driver code), with the whole driver
+ * form like everyone else (client request, Dec 9 2026). The name the report used stays as an alias when the
+ * person's name is written differently, so the next report matches them on its own.
+ */
+export async function createDriverFromReport(tx: Tx, actor: Actor, input: DriverInput, reportName: string | null) {
+  const extra = reportName && reportName.trim().toLowerCase() !== input.fullName.trim().toLowerCase() ? [reportName.trim()] : [];
+  const aliases = [...new Set([...input.aliases.map((a) => a.trim()).filter(Boolean), ...extra])];
+  return createDriver(tx, actor, { ...input, aliases, setupComplete: true }, todayLA());
 }

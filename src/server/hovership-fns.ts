@@ -1,3 +1,4 @@
+import { driverInput } from './driver-input';
 import { fromExcel } from './excel-upload';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
@@ -38,7 +39,7 @@ export const resolveHovershipCode = createServerFn({ method: 'POST' })
   .validator(z.object({
     exceptionId: z.string().uuid(),
     resolution: z.discriminatedUnion('action', [
-      z.object({ action: z.literal('new_driver'), fullName: z.string().max(120) }),
+      z.object({ action: z.literal('new_driver'), fullName: z.string().max(120), driver: driverInput.optional() }),
       z.object({ action: z.literal('match'), driverId: z.string().uuid() }),
     ]),
   }))

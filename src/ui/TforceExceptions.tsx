@@ -11,6 +11,8 @@ import { useFormat } from './format';
 import { CheckField, TextField } from './Field';
 import { toCents } from '~/domain/money';
 import { useToast } from './Toast';
+import { DriverDialog, type DriverFormInput } from './DriverForm';
+import { getSetup } from '~/server/setup-fns';
 
 type Week = Awaited<ReturnType<typeof getTforceWeek>>;
 type Ex = Week['exceptions'][number];
@@ -56,6 +58,18 @@ export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; we
     }
   };
 
+  // "New driver": the whole driver form like everyone else, filled with what the list says (Dec 9 2026).
+  const [newDriver, setNewDriver] = useState<{ contractors: { id: string; name: string }[] } | null>(null);
+  const openNewDriver = async () => {
+    const setup = await getSetup();
+    setNewDriver({ contractors: setup.contractors.filter((c) => c.active) });
+  };
+  const saveNewDriver = async (driver: DriverFormInput) => {
+    const res = await resolveException({ data: { exceptionId: ex.id, resolution: { action: 'new_driver', fullName: driver.fullName.trim() || ex.rawName!, driver } } });
+    if (!res.ok) return res;
+    return { ok: true as const, value: { id: ex.id, name: driver.fullName } };
+  };
+
   let title: string, body: string;
   switch (ex.type) {
     case 'unknown_name':
@@ -89,6 +103,11 @@ export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; we
   const can = week.canResolve;
   return (
     <li className="ex-card">
+      {newDriver && (
+        <DriverDialog initial={{ fullName: ex.rawName ?? '', worksTforce: true, worksHovership: false }} contractors={newDriver.contractors}
+          save={saveNewDriver} onClose={() => setNewDriver(null)}
+          onSaved={async (d) => { toast(t('wk.cleared', { route: ex.route, day: dayShort, what: t('wk.resolved.newDriverNamed', { name: d.name }) })); await router.invalidate(); }} />
+      )}
       <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
         <WarningDiamond size={24} />
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -127,7 +146,7 @@ export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; we
           ))}
           {(ex.type === 'unknown_name' || ex.type === 'no_driver') && <>
             <Button variant="primary" onClick={() => setAssigning(true)}>{t('wk.assign')}</Button>
-            {ex.type === 'unknown_name' && ex.rawName && <Button disabled={busy} onClick={() => resolve({ action: 'new_driver', fullName: ex.rawName! }, 'wk.resolved.new_driver')}>{t('wk.newDriver', { name: ex.rawName })}</Button>}
+            {ex.type === 'unknown_name' && ex.rawName && <Button disabled={busy} onClick={openNewDriver}>{t('wk.newDriver', { name: ex.rawName })}</Button>}
             <Button disabled={busy} onClick={() => setNotOursForm(true)}>{t('wk.notOurs')}</Button>
           </>}
           {ex.type === 'low_pieces' && <Button disabled={busy} onClick={() => resolve({ action: 'pay_as_reported' }, 'wk.resolved.pay_as_reported')}>{t('wk.payAsReported')}</Button>}

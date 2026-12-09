@@ -1653,6 +1653,13 @@ export const en = {
   "hi.m.noneArrived": "No client payment arrived in these dates.",
   "hi.m.reference": "Reference",
   "hi.m.arrivedTotal": "Total received",
+  "hs.ex.see": "See exceptions",
+  "hs.ex.unknownCode": "Code {code} isn't in the portal",
+  "hs.ex.unknownCodeBody": "The report names them {name}: {days}, {packages} packages. Those rows join payroll once you say who it is.",
+  "hs.ex.unknownCodeBodyNoName": "{days}, {packages} packages in the report. Those rows join payroll once you say who it is.",
+  "hs.ex.dayOne": "1 day",
+  "hs.ex.days": "{count} days",
+  "hs.ex.openOne": "1 open",
 } as const;
 
 export type MessageKey = keyof typeof en;

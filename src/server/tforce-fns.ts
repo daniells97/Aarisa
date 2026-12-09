@@ -1,3 +1,4 @@
+import { driverInput } from './driver-input';
 import { fromExcel } from './excel-upload';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
@@ -66,7 +67,7 @@ export const resolveException = createServerFn({ method: 'POST' })
       z.object({ action: z.literal('not_ours'), note: z.string().max(300).nullable().optional() }),
       z.object({ action: z.literal('move'), toRouteId: uuid }),
       z.object({ action: z.literal('didnt_run') }),
-      z.object({ action: z.literal('new_driver'), fullName: z.string().trim().min(2).max(80) }),
+      z.object({ action: z.literal('new_driver'), fullName: z.string().trim().min(2).max(80), driver: driverInput.optional() }),
       z.object({ action: z.literal('pay_as_reported') }),
       z.object({ action: z.literal('pay_other'), payQuantity: z.number().int().min(0).max(100_000) }),
       z.object({

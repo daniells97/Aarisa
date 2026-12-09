@@ -1,3 +1,4 @@
+import { driverProfile } from './people';
 import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { routes, settlementLines, workView } from '~/db/schema';
@@ -65,6 +66,22 @@ describe('T-Force weekly check (server)', () => {
       const done = await resolveTforceException(tx, actorAs('finance'), unknown.id, { action: 'assign', payee: { driverId: marcus!.id } });
       expect(done.status).toBe('resolved');
       await expect(resolveTforceException(tx, owner, unknown.id, { action: 'not_ours' })).rejects.toMatchObject({ code: 'already_resolved' });
+    }));
+
+  it('a new driver from the exception gets the whole driver form; the list name stays as an alias', () =>
+    withRollback(async (tx) => {
+      const { week } = await imported(tx);
+      const unknown = week.exceptions.find((e) => e.type === 'unknown_name')!;
+      const raw = unknown.rawName!;
+      const driver = { fullName: 'Juan Carlos Pérez', hovershipCode: null, contractorId: null, phone: '415-555-0101', aliases: [], active: true,
+        worksTforce: true, worksHovership: false, email: 'jc@example.com', address: null, licenseNumber: 'D1234567', emergencyName: null, emergencyPhone: null };
+      const done = await resolveTforceException(tx, owner, unknown.id, { action: 'new_driver', fullName: driver.fullName, driver });
+      expect(done).toMatchObject({ status: 'resolved', resolution: 'assigned_driver' });
+      expect((done.details as { newDriver?: string }).newDriver).toBe('Juan Carlos Pérez');
+      const d = await driverNamed(tx, 'Juan Carlos Pérez');
+      const p = await driverProfile(tx, d!.id, '2026-06-30');
+      expect(p).toMatchObject({ setupComplete: true, phone: '+14155550101', licenseNumber: 'D1234567' });
+      expect(p!.aliases).toContain(raw.toLowerCase());
     }));
 
   it('roles: viewers cannot resolve, dispatchers cannot import, wrong resolution is refused', () =>

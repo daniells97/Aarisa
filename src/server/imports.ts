@@ -12,7 +12,7 @@ import { RuleError } from './errors';
 import { driverDay, reportRouteDay } from './executions';
 import { refreshImportStatus } from './import-status';
 import { assertNotLocked, getOperation, type Operation } from './ops';
-import { createDriver, createRoute, driverIdsByCode, driverProfile, setHovershipCode } from './people';
+import { createDriver, createDriverFromReport, createRoute, driverIdsByCode, driverProfile, setHovershipCode, type DriverInput } from './people';
 import { recordOtherRevenue, zoneLookup } from './revenue';
 import { refreshWeeklyLines } from './settlements';
 import { saveImportFile } from './storage';
@@ -245,7 +245,7 @@ function legacyRows(rows: unknown[], columns: LayoutColumn[]): ReportRow[] {
   });
 }
 
-export type CodeResolution = { action: 'new_driver'; fullName: string } | { action: 'match'; driverId: string };
+export type CodeResolution = { action: 'new_driver'; fullName: string; driver?: DriverInput } | { action: 'match'; driverId: string };
 
 /** Partly read import: say who an unknown driver code is, and its rows join payroll. */
 export async function resolveUnknownCode(tx: Tx, actor: Actor, exceptionId: string, resolution: CodeResolution) {
@@ -261,11 +261,17 @@ export async function resolveUnknownCode(tx: Tx, actor: Actor, exceptionId: stri
 
   let driverId: string;
   if (resolution.action === 'new_driver') {
-    const name = resolution.fullName.trim() || details.name;
+    const name = (resolution.driver?.fullName ?? resolution.fullName).trim() || details.name;
     if (!name) throw new RuleError('name_required');
+    if (resolution.driver) {
+      // The whole driver form, filled from the report: name, the code, Hovership (client request, Dec 9 2026).
+      const d = await createDriverFromReport(tx, actor, { ...resolution.driver, fullName: name, hovershipCode: resolution.driver.hovershipCode || details.code }, details.name ?? null);
+      driverId = d.id;
+    } else {
     // Created from an import: the owner finishes phone, contractor and aliases in Drivers and rates.
     const d = await createDriver(tx, actor, { fullName: name, hovershipCode: details.code, contractorId: null, phone: null, aliases: [], active: true, setupComplete: false }, todayLA());
     driverId = d.id;
+    }
   } else {
     const d = await driverProfile(tx, resolution.driverId, todayLA());
     if (!d) throw new RuleError('not_found');
