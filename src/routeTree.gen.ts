@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as HistoryExportRouteImport } from './routes/history-export'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PayrollDetailExportRouteImport } from './routes/payroll-detail-export'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppDriversRouteImport } from './routes/_app/drivers'
 import { Route as AppExceptionsRouteImport } from './routes/_app/exceptions'
@@ -70,6 +71,11 @@ const HistoryExportRoute = HistoryExportRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PayrollDetailExportRoute = PayrollDetailExportRouteImport.update({
+  id: '/payroll-detail-export',
+  path: '/payroll-detail-export',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -280,6 +286,7 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/history-export': typeof HistoryExportRoute
   '/login': typeof LoginRoute
+  '/payroll-detail-export': typeof PayrollDetailExportRoute
   '/drivers': typeof AppDriversRoute
   '/exceptions': typeof AppExceptionsRoute
   '/history': typeof AppHistoryRoute
@@ -323,6 +330,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/history-export': typeof HistoryExportRoute
   '/login': typeof LoginRoute
+  '/payroll-detail-export': typeof PayrollDetailExportRoute
   '/drivers': typeof AppDriversRoute
   '/exceptions': typeof AppExceptionsRoute
   '/history': typeof AppHistoryRoute
@@ -369,6 +377,7 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/history-export': typeof HistoryExportRoute
   '/login': typeof LoginRoute
+  '/payroll-detail-export': typeof PayrollDetailExportRoute
   '/_app/drivers': typeof AppDriversRoute
   '/_app/exceptions': typeof AppExceptionsRoute
   '/_app/history': typeof AppHistoryRoute
@@ -416,6 +425,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/history-export'
     | '/login'
+    | '/payroll-detail-export'
     | '/drivers'
     | '/exceptions'
     | '/history'
@@ -459,6 +469,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/history-export'
     | '/login'
+    | '/payroll-detail-export'
     | '/drivers'
     | '/exceptions'
     | '/history'
@@ -504,6 +515,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/history-export'
     | '/login'
+    | '/payroll-detail-export'
     | '/_app/drivers'
     | '/_app/exceptions'
     | '/_app/history'
@@ -550,6 +562,7 @@ export interface RootRouteChildren {
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   HistoryExportRoute: typeof HistoryExportRoute
   LoginRoute: typeof LoginRoute
+  PayrollDetailExportRoute: typeof PayrollDetailExportRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthContinueRoute: typeof AuthContinueRoute
   AuthDevRoute: typeof AuthDevRoute
@@ -595,6 +608,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payroll-detail-export': {
+      id: '/payroll-detail-export'
+      path: '/payroll-detail-export'
+      fullPath: '/payroll-detail-export'
+      preLoaderRoute: typeof PayrollDetailExportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -934,6 +954,7 @@ const rootRouteChildren: RootRouteChildren = {
   ForgotPasswordRoute: ForgotPasswordRoute,
   HistoryExportRoute: HistoryExportRoute,
   LoginRoute: LoginRoute,
+  PayrollDetailExportRoute: PayrollDetailExportRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   AuthContinueRoute: AuthContinueRoute,
   AuthDevRoute: AuthDevRoute,

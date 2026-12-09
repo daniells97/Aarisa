@@ -157,6 +157,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   return {
     from: input.from, to: input.to, operation: input.operation ?? null,
     payments, owner,
+    clientNames: Object.fromEntries(ops.map((o) => [o.code, o.name])) as Record<string, string>,
     deductedOnOpen: Object.fromEntries([...onOpen].filter(([, v]) => v > 0)),
     clients: ops.map((o) => o.code),
     people: list,

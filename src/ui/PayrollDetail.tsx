@@ -4,6 +4,7 @@ import { useLocale, useT, type MessageKey } from '~/i18n';
 import { addDays, todayLA, weekStart } from '~/domain/dates';
 import type { getPayrollDetail } from '~/server/payroll-fns';
 import { Figures, Panel } from './Panel';
+import { buttonClass } from './Button';
 import { Pill, type PillTone } from './Pill';
 import { RoutePlate } from './RoutePlate';
 import { WarningDiamond } from './WarningDiamond';
@@ -97,7 +98,11 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
       </aside>
 
       <div className="pdt-main stack" style={{ gap: 16 }}>
-        <Panel title={t('pdt.summary', { range })}>
+        <Panel title={t('pdt.summary', { range })} aside={
+          <a className={buttonClass('secondary', 'sm')} download
+            href={`/payroll-detail-export?${new URLSearchParams({ from: data.from, to: data.to, ...(client !== 'all' ? { client } : {}) })}`}>
+            {t('px.download')}
+          </a>}>
           <Figures items={[
             { label: t('pdt.f.gross'), value: f.money(T.grossCents), note: t('pdt.f.grossNote', { people: f.number(T.people), days: f.number(T.routeDays), extras: f.number(T.extraJobs) }) },
             { label: t('pdt.f.paid'), value: f.money(T.paidCents) },
