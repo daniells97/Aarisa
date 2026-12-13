@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { approvedDays, auditLog, operations, users, workRecords } from '~/db/schema';
+import { approvedDays, auditLog, operations, settlementLines, users, workRecords } from '~/db/schema';
 import { HOVERSHIP_CSV, TFORCE_CSV, actorAs, clearHovership, clearTforceReports, withRollback } from '../../tests/helpers/db';
 import { ForbiddenError } from './actor';
 import { importHovership, loadHovershipWeek } from './hovership';
-import { correctRecord, loadRecord, removeRecord, restoreRecord, undoCorrection } from './report-corrections';
+import { claimCorrectedPieces, correctRecord, loadRecord, removeRecord, restoreRecord, undoCorrection } from './report-corrections';
 import { importTforce, loadTforceWeek } from './tforce';
 
 // The owner corrects a loaded report by hand (client request, Dec 9 2026). June sample data (pnpm db:seed).
@@ -27,6 +27,35 @@ async function tforceWeek(tx: Tx) {
 const ref = { operation: 'tforce', date: '2026-06-18', route: '9000W' };
 
 describe('correcting a loaded report by hand', () => {
+  it("pieces corrected up on a report that says what T-Force pays can be claimed once, at what it paid a piece", () =>
+    withRollback(async (tx) => {
+      await clearTforceReports(tx);
+      const owner = await ownerNamed(tx);
+      const [head, ...lines] = TFORCE_CSV.trim().split(/\r?\n/);
+      const text = [`${head},payment`, ...lines.map((l) => `${l},${(Number(l.split(',')[2]) * 2.9).toFixed(2)}`)].join('\n');
+      await importTforce(tx, owner, { fileName: 'tforce_payment.csv', text });
+      const at = { operation: 'tforce', date: '2026-06-15', route: '9000A' };
+      const rec = await loadRecord(tx, owner, at);
+      expect(rec.claim).toBeNull(); // nothing corrected yet
+      const expected = async () => (await tx.select().from(settlementLines).where(and(eq(settlementLines.periodStart, WEEK), eq(settlementLines.kind, 'weekly_statement'))))[0]!.expectedCents;
+      const before = await expected();
+      await correctRecord(tx, owner, { executionId: rec.executionId!, lines: [{ id: rec.lines[0]!.id, pieces: 49 }], note: 'Driver scanned 49' });
+      // T-Force will pay what it reported: the expected payment stays; the 4 extra pieces are a claim at $2.90.
+      expect(await expected()).toBe(before);
+      expect((await loadRecord(tx, owner, at)).claim).toEqual({ reported: 45, quantity: 4, cents: 1160, claimed: false });
+      expect((await loadRecord(tx, actorAs('dispatcher'), at)).claim).toBeNull();
+      await expect(claimCorrectedPieces(tx, actorAs('finance', owner.userId), { executionId: rec.executionId! })).rejects.toBeInstanceOf(ForbiddenError);
+
+      const out = await claimCorrectedPieces(tx, owner, { executionId: rec.executionId! });
+      const [line] = await tx.select().from(settlementLines).where(eq(settlementLines.id, out.settlementLineId));
+      expect(line).toMatchObject({ kind: 'claim_adjustment', expectedCents: 1160, status: 'claim_ready', reference: '9000A 2026-06-15: 45 pieces reported, 49 counted' });
+      expect((await loadRecord(tx, owner, at)).claim).toMatchObject({ claimed: true });
+      await expect(claimCorrectedPieces(tx, owner, { executionId: rec.executionId! })).rejects.toMatchObject({ code: 'already_claimed' });
+      // Not a difference of the weekly check: it neither shows there nor blocks payroll.
+      const week = await loadTforceWeek(tx, owner, WEEK);
+      expect(week.exceptions.some((e) => e.route === '9000A' && e.date === '2026-06-15')).toBe(false);
+    }));
+
   it('T-Force: the owner changes pieces; the report number, who, when and why stay; the check follows', () =>
     withRollback(async (tx) => {
       const owner = await tforceWeek(tx);

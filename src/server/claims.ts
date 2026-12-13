@@ -22,11 +22,12 @@ export async function claimBasis(tx: Tx, ex: ExceptionRow) {
     ? await tx.select().from(routeExecutions).where(eq(routeExecutions.id, ex.executionId))
     : await tx.select().from(routeExecutions).where(and(eq(routeExecutions.operationId, op.id), eq(routeExecutions.date, ex.date), eq(routeExecutions.routeId, ex.routeId!), eq(routeExecutions.kind, 'route')));
   const day = exec ? await tx.select().from(workView).where(and(eq(workView.executionId, exec.id), eq(workView.source, 'client_report'))) : [];
-  const reported = day.reduce((s, w) => s + w.pieces, 0);
+  const d = (ex.details ?? {}) as { median?: number; reported?: number };
+  // A claim for pieces corrected by hand keeps what the report said; else the day's pieces.
+  const reported = d.reported ?? day.reduce((s, w) => s + w.pieces, 0);
   // The route's usual pieces: the last four weeks of the client's report for this route.
   const history = await tx.select().from(workView).where(and(eq(workView.operationId, op.id), eq(workView.routeId, ex.routeId!), eq(workView.source, 'client_report'),
     gte(workView.date, addDays(ex.date, -28)), lt(workView.date, ex.date))).orderBy(asc(workView.date));
-  const d = (ex.details ?? {}) as { median?: number };
   const usual = d.median ?? median(history.map((h) => h.pieces));
   // Service and tier the pieces are paid at: the day's own record, else the route's last one, else the contract's first service.
   const sample = day[0] ?? history[history.length - 1];
@@ -38,9 +39,18 @@ export async function claimBasis(tx: Tx, ex: ExceptionRow) {
   return {
     op, execution: exec ?? null, reported, usual,
     suggestedQuantity: Math.max(usual - reported, 0),
-    clientRateCents: serviceTypeId ? clientRate(ctx, serviceTypeId, tierId, ex.date) : null,
+    // What the client pays a piece: what its report paid on that route-day, else on the route these four weeks
+    // (T-Force pays $2.80 or $2.90 depending on the stop), else the client rate.
+    clientRateCents: paidPerPiece(day) ?? paidPerPiece(history) ?? (serviceTypeId ? clientRate(ctx, serviceTypeId, tierId, ex.date) : null),
     payeeRateCents: payee?.ok ? payee.driverCents : null,
   };
+}
+
+/** What the client's report paid a piece over some work: its amount ÷ its pieces (only work that has an amount). */
+export function paidPerPiece(work: { pieces: number; reportedAmountCents: number | null }[]): number | null {
+  const paid = work.filter((w) => w.reportedAmountCents != null);
+  const pieces = paid.reduce((s, w) => s + w.pieces, 0);
+  return pieces > 0 ? Math.round(paid.reduce((s, w) => s + w.reportedAmountCents!, 0) / pieces) : null;
 }
 
 function median(xs: number[]) {

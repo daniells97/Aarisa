@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { read, run } from './fn';
-import { correctRecord, loadRecord, removeRecord, restoreRecord, undoCorrection } from './report-corrections';
+import { claimCorrectedPieces, correctRecord, loadRecord, removeRecord, restoreRecord, undoCorrection } from './report-corrections';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const operation = z.string().regex(/^[a-z0-9_]{1,40}$/);
@@ -28,3 +28,8 @@ export const removeReportRecord = createServerFn({ method: 'POST' })
 export const restoreReportRecord = createServerFn({ method: 'POST' })
   .validator(z.object({ executionId }))
   .handler(({ data }) => run('reports.correct', (tx, actor) => restoreRecord(tx, actor, data)));
+
+/** Claims to the client the pieces added by hand on a record (its report says what the client pays). */
+export const claimCorrectedReportPieces = createServerFn({ method: 'POST' })
+  .validator(z.object({ executionId }))
+  .handler(({ data }) => run('reports.correct', (tx, actor) => claimCorrectedPieces(tx, actor, data)));

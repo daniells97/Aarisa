@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { approvedDays, contractors, drivers, routeExecutions, routes, serviceTiers, serviceTypes, users, workRecords } from '~/db/schema';
+import { approvedDays, contractors, drivers, exceptions, routeExecutions, routes, serviceTiers, serviceTypes, users, workRecords } from '~/db/schema';
 import { weekStart } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
@@ -10,6 +10,7 @@ import { assertNotLocked, getOperation, getOperationById } from './ops';
 import { payeeNameMaps } from './people';
 import { refreshWeeklyLines } from './settlements';
 import { runWeeklyCheck } from './tforce';
+import { claimBasis, openClaim, paidPerPiece } from './claims';
 
 /**
  * The owner corrects a loaded report by hand (client request, Dec 9 2026): changes the pieces of one record
@@ -74,7 +75,54 @@ export async function loadRecord(tx: Tx, actor: Actor, ref: Ref) {
     removed: removed ? { by: names.get(removed.removedBy!) ?? '', at: removed.removedAt!.toISOString(), note: removed.removalNote ?? '' } : null,
     lock,
     canEdit: can(actor.role, 'reports.correct') && !lock && rows.length > 0,
+    // Pieces corrected up on a report that says what the client pays: the difference can be claimed (money: owner only).
+    claim: ex && can(actor.role, 'reports.correct') && can(actor.role, 'money.view') ? await correctionClaim(tx, ex.id, rows) : null,
   };
+}
+
+/**
+ * What a hand correction leaves to claim (Dec 13 2026): the pieces added over the report's number, at what the
+ * report paid a piece on that route-day. Only for reports that say what the client pays (T-Force's Payment).
+ */
+async function correctionClaim(tx: Tx, executionId: string, rows: (typeof workRecords.$inferSelect)[]) {
+  const live = rows.filter((r) => !r.removedAt);
+  const reported = live.reduce((s, r) => s + (r.reportQuantity ?? r.pieces), 0);
+  const quantity = live.reduce((s, r) => s + Math.max(r.pieces - (r.reportQuantity ?? r.pieces), 0), 0);
+  if (!quantity) return null;
+  const perPiece = paidPerPiece(live.map((r) => ({ pieces: r.reportQuantity ?? r.pieces, reportedAmountCents: r.reportedAmountCents })));
+  if (perPiece == null) return null;
+  const [done] = await tx.select({ id: exceptions.id }).from(exceptions)
+    .where(and(eq(exceptions.executionId, executionId), eq(exceptions.type, 'pieces_corrected'))).limit(1);
+  return { reported, quantity, cents: quantity * perPiece, claimed: !!done };
+}
+
+/**
+ * Claims to the client the pieces the owner added by hand: a claim line in Settlements, as "Ask T-Force" makes,
+ * kept on a resolved exception of its own so the weekly check doesn't count it. Once per record.
+ */
+export async function claimCorrectedPieces(tx: Tx, actor: Actor, input: { executionId: string; note?: string | null }) {
+  assertCan(actor, 'reports.correct');
+  assertCan(actor, 'money.view');
+  if (!actor.userId) throw new RuleError('forbidden');
+  const [ex] = await tx.select().from(routeExecutions).where(eq(routeExecutions.id, input.executionId));
+  if (!ex || !ex.routeId) throw new RuleError('not_found');
+  const rows = await reportRows(tx, ex.id);
+  const c = await correctionClaim(tx, ex.id, rows);
+  if (!c) throw new RuleError('nothing_to_claim');
+  if (c.claimed) throw new RuleError('already_claimed');
+  const [route] = await tx.select({ code: routes.code }).from(routes).where(eq(routes.id, ex.routeId));
+  const counted = c.reported + c.quantity;
+  const [exc] = await tx.insert(exceptions).values({
+    operationId: ex.operationId, periodStart: weekStart(ex.date), date: ex.date, routeId: ex.routeId, executionId: ex.id, type: 'pieces_corrected',
+    details: { reported: c.reported, corrected: counted }, status: 'resolved', resolution: 'ask_client', resolvedBy: actor.userId, resolvedAt: new Date(),
+  }).returning();
+  await audit(tx, { table: 'exceptions', recordId: exc!.id, action: 'insert', after: exc, userId: actor.userId, source: actor.source });
+  const note = input.note?.trim() || rows.find((r) => r.correctionNote)?.correctionNote || null;
+  const { line } = await openClaim(tx, actor, exc!, await claimBasis(tx, exc!), {
+    claimQuantity: c.quantity, claimCents: c.cents, note,
+    reference: `${route?.code ?? ''} ${ex.date}: ${c.reported} pieces reported, ${counted} counted`,
+  });
+  return { settlementLineId: line.id, quantity: c.quantity, cents: c.cents };
 }
 
 /** The record's report rows, checked for a change: the owner's, on a day not approved or paid. */

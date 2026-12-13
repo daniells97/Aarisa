@@ -238,7 +238,9 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
   const payeeName = (p: { driverId?: string | null; contractorId?: string | null } | null | undefined) =>
     p?.driverId ? dName.get(p.driverId) ?? null : p?.contractorId ? cName.get(p.contractorId) ?? null : null;
 
-  const exRows = await tx.select().from(exceptions).where(and(eq(exceptions.operationId, op.id), eq(exceptions.periodStart, start))).orderBy(asc(exceptions.date));
+  // A claim for corrected pieces isn't a difference of the weekly check: it shows with the record and in Settlements.
+  const exRows = (await tx.select().from(exceptions).where(and(eq(exceptions.operationId, op.id), eq(exceptions.periodStart, start))).orderBy(asc(exceptions.date)))
+    .filter((e) => e.type !== 'pieces_corrected');
   const flagged = new Set(exRows.filter((e) => e.status === 'open').map((e) => `${codeOf.get(e.routeId!)}|${e.date}`));
   // Records the owner corrected or removed by hand: marked in the grid; a removed one keeps its row so it can come back.
   const edits = await editsBetween(tx, op.id, start, end);

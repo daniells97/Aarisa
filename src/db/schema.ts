@@ -39,6 +39,8 @@ export const executionStatusEnum = core.enum('execution_status', [
 export const exceptionTypeEnum = core.enum('exception_type', [
   'no_driver', 'unknown_name', 'no_pieces', 'low_pieces', 'unknown_driver_code', 'missing_rate',
   'negative_margin', 'unconfirmed',
+  // Not from the weekly check: the owner corrected a route-day's pieces up and claims the difference (Dec 13 2026).
+  'pieces_corrected',
 ]);
 export const exceptionStatusEnum = core.enum('exception_status', ['open', 'resolved']);
 export const resolutionEnum = core.enum('resolution', [

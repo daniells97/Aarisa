@@ -246,6 +246,13 @@
       "when": 1797204452053,
       "tag": "0034_client_amount",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797205887805,
+      "tag": "0035_claim_corrected_pieces",
+      "breakpoints": true
     }
   ]
 }

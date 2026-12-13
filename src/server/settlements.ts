@@ -18,9 +18,10 @@ import { payeeNamesById } from './executions';
 // and claims for money paid out to drivers but left out by the client.
 
 /**
- * Expected weekly amount for any client: its reported work × the client rate valid on each day, plus its
- * other revenue (Hovership's STEM). Work with no payee (not our route) isn't billed. Null when a client
- * rate is missing, so the line shows "amount unknown" instead of a wrong number.
+ * Expected weekly amount for any client: what its report says it pays for each route-day (T-Force's Payment),
+ * else the reported work × the client rate valid on that day, plus its other revenue (Hovership's STEM). Work
+ * with no payee (not our route) isn't billed. Null when an amount is unknown (no Payment and no client rate),
+ * so the line shows "amount unknown" instead of a wrong number.
  */
 async function weeklyExpected(tx: Tx, op: Operation, start: string, end: string): Promise<number | null> {
   const ctx = await valuationContext(tx, op.id);
@@ -28,6 +29,7 @@ async function weeklyExpected(tx: Tx, op: Operation, start: string, end: string)
   let total = 0;
   for (const w of records) {
     if (!w.payeeId) continue;
+    if (w.reportedAmountCents != null) { total += w.reportedAmountCents; continue; }
     const cents = clientRate(ctx, w.serviceTypeId, w.tierId, w.date);
     if (cents == null) return null;
     total += w.pieces * cents;

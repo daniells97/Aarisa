@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useRouter } from '@tanstack/react-router';
 import { useLocale, useT, type MessageKey } from '~/i18n';
-import { correctReportRecord, getReportRecord, removeReportRecord, restoreReportRecord, undoReportCorrection } from '~/server/report-corrections-fns';
+import { claimCorrectedReportPieces, correctReportRecord, getReportRecord, removeReportRecord, restoreReportRecord, undoReportCorrection } from '~/server/report-corrections-fns';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 import { Panel } from './Panel';
@@ -76,6 +76,20 @@ export function ReportRecord({ refTo, onChanged }: { refTo: Ref; onChanged?: () 
         <p className="notice notice-info" role="note" style={{ margin: 0 }}>
           <span>{t('rr.correctedBy', { who: rec.corrected.by, when: when(rec.corrected.at) })} · {t('rr.reason', { note: rec.corrected.note })}</span>
         </p>
+      )}
+
+      {!rec.removed && rec.claim && (
+        rec.claim.claimed
+          ? <p className="muted" style={{ margin: 0 }}>{t('rr.claimDone')}</p>
+          : (
+            <div className="notice notice-info stack" role="note" style={{ margin: 0, gap: 8, alignItems: 'flex-start' }}>
+              <span>{t('rr.claimAsk', { reported: f.number(rec.claim.reported), counted: f.number(rec.claim.reported + rec.claim.quantity), n: f.number(rec.claim.quantity), amount: f.money(rec.claim.cents) })}</span>
+              <Button variant="primary" disabled={busy} onClick={() => void act(async () => {
+                const res = await claimCorrectedReportPieces({ data: { executionId } });
+                return res.ok ? { ok: true } : res;
+              }, 'rr.claimed')}>{t('rr.claimButton', { n: f.number(rec.claim.quantity) })}</Button>
+            </div>
+          )
       )}
 
       {!rec.removed && (
