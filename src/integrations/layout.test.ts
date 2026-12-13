@@ -46,6 +46,22 @@ describe('parseWithLayout', () => {
     expect(r).toMatchObject({ kind: 'ok', rows: [{ date: '2026-06-15', routeCode: '9000A', quantities: { Pieces: 1045 }, lines: [2, 3] }] });
   });
 
+  it("reads what T-Force pays (its Payment column) and adds it up per route and day, like the pieces", () => {
+    // Lines as in T-Force's report of Aug 2–8 2026: one per stop, $2.90 or $2.80 a piece, the same route mixing both.
+    const text = 'Paid Driver #,Order Date,Stop #,Payment,Pieces,Payment per Stop\n'
+      + '9000B,8/3/2026,1,2.90,1,2.90\n9000B,8/3/2026,2,2.80,1,2.80\n9000B,8/3/2026,3,5.79,2,2.90\n9000C,8/3/2026,1,$8.69,3,8.69\n';
+    const r = parseWithLayout(text, cols('tforce'), 'route_code');
+    expect(r).toMatchObject({ kind: 'ok', problems: [], rows: [
+      { routeCode: '9000B', quantities: { Pieces: 4 }, clientAmountCents: 1149, lines: [2, 3, 4] },
+      { routeCode: '9000C', quantities: { Pieces: 3 }, clientAmountCents: 869 },
+    ] });
+    // A report without the column still reads: nothing known about what the client pays.
+    const old = parseWithLayout('Order Date,Paid Driver #,Pieces\n6/15/2026,9000A,40\n', cols('tforce'), 'route_code');
+    expect(old).toMatchObject({ kind: 'ok', rows: [{ clientAmountCents: null }] });
+    expect(parseWithLayout('Order Date,Paid Driver #,Pieces,Payment\n6/15/2026,9000A,4,abc\n', cols('tforce'), 'route_code'))
+      .toMatchObject({ kind: 'ok', rows: [], problems: [{ line: 2 }] });
+  });
+
   it('stops with a suggestion when a required column was renamed, and goes on once it is confirmed', () => {
     const text = 'Order Date,Driver #,Pieces\n2026-06-15,9000A,40\n';
     expect(parseWithLayout(text, cols('tforce'), 'route_code')).toMatchObject({ kind: 'layout_changed', missing: ['Paid Driver #'], suggestions: [{ column: 'Paid Driver #', header: 'Driver #' }] });

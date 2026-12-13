@@ -9,7 +9,7 @@ import { toCents } from '~/domain/money';
 
 export type Meaning =
   | 'work_date' | 'driver_code' | 'driver_name' | 'route_code' | 'quantity' | 'bonus'
-  | 'other_revenue' | 'other_revenue_reason' | 'expected_pay' | 'ignore';
+  | 'other_revenue' | 'other_revenue_reason' | 'expected_pay' | 'client_amount' | 'ignore';
 
 export interface LayoutColumn {
   id: string;
@@ -37,6 +37,8 @@ export interface ReportRow {
   otherRevenue: Record<string, number>;
   otherRevenueReason: string | null;
   expectedPayCents: number | null;
+  /** What the client says it pays for this row (T-Force's Payment), summed when the key repeats. Null: not in the file. */
+  clientAmountCents?: number | null;
 }
 
 export interface RowProblem { line: number; message: string }
@@ -108,7 +110,7 @@ export function parseWithLayout(text: string, columns: LayoutColumn[], keyBy: 'd
     if (!keyText) return fail(keyBy === 'driver_code' ? 'Driver code is empty' : 'Route is empty');
     const quantities: Record<string, number> = {};
     const otherRevenue: Record<string, number> = {};
-    let bonusCents = 0, expectedPayCents: number | null = null, bad: string | null = null;
+    let bonusCents = 0, expectedPayCents: number | null = null, clientAmountCents: number | null = null, bad: string | null = null;
     for (const c of columns) {
       if (!index.has(c.id)) continue;
       const v = get(r, c);
@@ -116,11 +118,12 @@ export function parseWithLayout(text: string, columns: LayoutColumn[], keyBy: 'd
         const n = toCount(v);
         if (n == null) bad ??= `"${v}" in ${c.sourceName} is not a whole number`;
         else quantities[c.id] = n;
-      } else if (c.meaning === 'bonus' || c.meaning === 'other_revenue' || c.meaning === 'expected_pay') {
+      } else if (c.meaning === 'bonus' || c.meaning === 'other_revenue' || c.meaning === 'expected_pay' || c.meaning === 'client_amount') {
         const cents = money(v);
         if (cents == null) bad ??= `"${v}" in ${c.sourceName} is not an amount`;
         else if (c.meaning === 'bonus') bonusCents += cents;
         else if (c.meaning === 'other_revenue') otherRevenue[c.id] = cents;
+        else if (c.meaning === 'client_amount') { if (v !== '') clientAmountCents = (clientAmountCents ?? 0) + cents; }
         else expectedPayCents = v === '' ? null : cents;
       }
     }
@@ -137,6 +140,7 @@ export function parseWithLayout(text: string, columns: LayoutColumn[], keyBy: 'd
       for (const [k, n] of Object.entries(otherRevenue)) prev.otherRevenue[k] = (prev.otherRevenue[k] ?? 0) + n;
       prev.bonusCents += bonusCents;
       if (expectedPayCents != null) prev.expectedPayCents = (prev.expectedPayCents ?? 0) + expectedPayCents;
+      if (clientAmountCents != null) prev.clientAmountCents = (prev.clientAmountCents ?? 0) + clientAmountCents;
       return;
     }
     const row: ReportRow = {
@@ -146,7 +150,7 @@ export function parseWithLayout(text: string, columns: LayoutColumn[], keyBy: 'd
       driverName: nameCol ? get(r, nameCol) || null : null,
       quantities, bonusCents, otherRevenue,
       otherRevenueReason: reasonCol ? get(r, reasonCol) || null : null,
-      expectedPayCents,
+      expectedPayCents, clientAmountCents,
     };
     seen.set(key, row);
     rows.push(row);

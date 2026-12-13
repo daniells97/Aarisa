@@ -400,7 +400,7 @@ function NewClientDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-const MEANINGS = ['work_date', 'driver_code', 'driver_name', 'route_code', 'quantity', 'other_revenue', 'other_revenue_reason', 'bonus', 'expected_pay', 'ignore'] as const;
+const MEANINGS = ['work_date', 'driver_code', 'driver_name', 'route_code', 'quantity', 'other_revenue', 'other_revenue_reason', 'bonus', 'expected_pay', 'client_amount', 'ignore'] as const;
 type Meaning = (typeof MEANINGS)[number];
 interface Draft { sourceName: string; meaning: Meaning; required: boolean; service: string; newName: string; newUnit: 'package' | 'stop' | 'piece'; tierCode: string; revenueName: string }
 

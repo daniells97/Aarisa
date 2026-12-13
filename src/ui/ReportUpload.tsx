@@ -42,7 +42,10 @@ export function useReportUpload({ operation, name, kind }: { operation: string; 
       if ((res.value.status === 'done' || res.value.status === 'partial') && res.value.replaced?.dates.length) toast(t('rep.replaced', { count: res.value.replaced.dates.length }));
       setOutcome(res.value);
       setPending(res.value.status === 'layout_changed' ? file : null);
-      if (res.value.status === 'done' || res.value.status === 'partial') toast(t('imp.imported', { rows: res.value.rows }));
+      if (res.value.status === 'done' || res.value.status === 'partial') {
+        toast(t('imp.imported', { rows: res.value.rows }));
+        if (res.value.clientAmountCents != null) toast(t('imp.clientAmount', { amount: f.money(res.value.clientAmountCents) }));
+      }
       await router.invalidate();
     } catch {
       setError(t('error.generic'));

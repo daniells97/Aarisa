@@ -66,6 +66,7 @@ function WeeklyCheck() {
       setPending(res.value.status === 'layout_changed' ? file : null);
       if (res.value.status === 'done' || res.value.status === 'partial') {
         toast(t('wk.imported', { rows: res.value.rows, pieces: f.number(res.value.pieces) }));
+        if (res.value.clientAmountCents != null) toast(t('imp.clientAmount', { amount: f.money(res.value.clientAmountCents) }));
         if (res.value.newRoutes.length) toast(t('wk.newRoutes', { routes: res.value.newRoutes.join(', ') }));
       }
       await router.invalidate();

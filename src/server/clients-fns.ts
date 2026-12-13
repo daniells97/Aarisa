@@ -42,7 +42,7 @@ export const createClient = createServerFn({ method: 'POST' })
   }))
   .handler(({ data }) => run('setup.edit', async (tx, actor) => createClientWithContract(tx, actor, data)));
 
-const meaning = z.enum(['work_date', 'driver_code', 'driver_name', 'route_code', 'quantity', 'bonus', 'other_revenue', 'other_revenue_reason', 'expected_pay', 'ignore']);
+const meaning = z.enum(['work_date', 'driver_code', 'driver_name', 'route_code', 'quantity', 'bonus', 'other_revenue', 'other_revenue_reason', 'expected_pay', 'client_amount', 'ignore']);
 
 export const saveReportLayout = createServerFn({ method: 'POST' })
   .validator(z.object({

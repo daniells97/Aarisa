@@ -30,6 +30,8 @@ export type ImportOutcome =
   | { status: 'layout_changed'; importId: string; missing: string[]; suggestions: Suggestion[]; header: string[] }
   | {
     status: 'done' | 'partial'; importId: string; rows: number; pieces: number; weeks: string[]; newRoutes: string[];
+    /** What the client's report says it pays (its Payment column); null when the file has none or the person can't see money. */
+    clientAmountCents: number | null;
     /** Days already loaded that this file replaced, and those kept because they're approved or paid. */
     replaced?: { dates: string[]; kept: string[] } | null;
     badLines: { line: number; message: string }[]; unknownCodes: { code: string; name: string; days: number; packages: number }[];
@@ -102,9 +104,10 @@ interface WriteContext { op: Operation; importId: string; columns: LayoutColumn[
 
 /** Work, bonus and other revenue of one report row, on its execution. */
 async function writeRow(tx: Tx, actor: Actor, ctx: WriteContext, executionId: string, payeeId: string | null, row: ReportRow, zoneOf: Map<string, string>, trail: AuditEntry[]) {
-  const values = piecesOf(row, ctx.columns).map((p) => ({
+  // The client's amount is for the whole row: it rides on the first work record (one per row for T-Force).
+  const values = piecesOf(row, ctx.columns).map((p, i) => ({
     executionId, serviceTypeId: p.serviceTypeId, tierId: p.tierId, pieces: p.quantity, source: 'client_report' as const, importId: ctx.importId,
-    importRowId: ctx.rowIds.get(row.lines[0]!) ?? null,
+    importRowId: ctx.rowIds.get(row.lines[0]!) ?? null, reportedAmountCents: i === 0 ? row.clientAmountCents ?? null : null,
   }));
   const inserted = values.length ? await tx.insert(workRecords).values(values).returning() : [];
   for (const w of inserted) trail.push({ table: 'work_records', recordId: w.id, action: 'insert', after: w, userId: actor.userId, source: actor.source });
@@ -285,8 +288,11 @@ export async function importReport(tx: Tx, actor: Actor, input: {
   let open = 0;
   if (!byDriver) for (const w of weeks) open += (await runWeeklyCheck(tx, actor, op.code, w)).open;
   await refreshWeeklyLines(tx, actor, op.code, weeks);
+  const amounts = rowsIn.filter((r) => r.clientAmountCents != null);
+  // Dispatchers load the report but never see what the client pays (rule 9).
+  const clientAmountCents = amounts.length && can(actor.role, 'money.view') ? amounts.reduce((s, r) => s + r.clientAmountCents!, 0) : null;
   return {
-    status: finalStatus, importId: imp.id, rows: rowsIn.length, pieces: rowsIn.reduce((s, r) => s + pieceCount(r), 0), weeks, newRoutes,
+    status: finalStatus, importId: imp.id, rows: rowsIn.length, pieces: rowsIn.reduce((s, r) => s + pieceCount(r), 0), weeks, newRoutes, clientAmountCents,
     badLines: parsed.problems, totalsMismatch, stemToReview, openExceptions: open, replaced,
     unknownCodes: [...unknown].map(([code, rows]) => ({ code, name: rows.find((r) => r.driverName)?.driverName ?? '', days: rows.length, packages: rows.reduce((s, r) => s + counts(vctx, piecesOf(r, columns)).packages, 0) })),
   };

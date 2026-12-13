@@ -47,7 +47,7 @@ export const SORT_CODES: Record<'tforce' | 'hovership', string[]> = {
 export interface LayoutSeed {
   sourceName: string;
   aliases: string[];
-  meaning: 'work_date' | 'driver_code' | 'driver_name' | 'route_code' | 'quantity' | 'bonus' | 'other_revenue' | 'other_revenue_reason' | 'expected_pay' | 'ignore';
+  meaning: 'work_date' | 'driver_code' | 'driver_name' | 'route_code' | 'quantity' | 'bonus' | 'other_revenue' | 'other_revenue_reason' | 'expected_pay' | 'client_amount' | 'ignore';
   required: boolean;
   service?: string;
   tier?: string;
@@ -72,10 +72,12 @@ export const REPORT_LAYOUTS: Record<string, LayoutSeed[]> = {
     { sourceName: 'Total Route', aliases: [], meaning: 'expected_pay', required: false },
     { sourceName: 'Total Profit', aliases: [], meaning: 'ignore', required: false },
   ],
-  // T-Force sends Order Date, Paid Driver # (the route letter, not the driver) and Pieces.
+  // T-Force sends Order Date, Paid Driver # (the route letter, not the driver), Pieces and Payment (what it pays
+  // per stop, Dec 13 2026); Stop # and Payment per Stop stay unread.
   tforce: [
     { sourceName: 'Order Date', aliases: ['date'], meaning: 'work_date', required: true },
     { sourceName: 'Paid Driver #', aliases: ['paid driver number', 'route'], meaning: 'route_code', required: true },
     { sourceName: 'Pieces', aliases: ['pcs', 'piece count'], meaning: 'quantity', required: true, service: 'ecommerce' },
+    { sourceName: 'Payment', aliases: ['pay', 'amount'], meaning: 'client_amount', required: false },
   ],
 };

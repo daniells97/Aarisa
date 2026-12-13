@@ -239,6 +239,13 @@
       "when": 1796789964775,
       "tag": "0033_report_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797204452053,
+      "tag": "0034_client_amount",
+      "breakpoints": true
     }
   ]
 }

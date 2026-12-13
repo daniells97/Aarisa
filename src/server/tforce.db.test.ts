@@ -22,6 +22,20 @@ async function imported(tx: Parameters<Parameters<typeof withRollback>[0]>[0]) {
 }
 
 describe('T-Force weekly check (server)', () => {
+  it("keeps what T-Force says it pays (its Payment column) on each route-day, and shows the total only to who sees money", () =>
+    withRollback(async (tx) => {
+      await clearTforceReports(tx);
+      const text = 'Paid Driver #,Order Date,Stop #,Payment,Pieces,Payment per Stop\n'
+        + '9000A,6/15/2026,1,2.90,1,2.90\n9000A,6/15/2026,2,2.80,1,2.80\n9000A,6/15/2026,3,5.79,2,2.90\n9000B,6/15/2026,1,8.69,3,8.69\n';
+      const out = await importTforce(tx, owner, { fileName: 'tforce_payment.csv', text });
+      expect(out).toMatchObject({ status: 'done', rows: 2, pieces: 7, clientAmountCents: 2018 });
+      const work = await tx.select({ route: routes.code, pieces: workView.pieces, amount: workView.reportedAmountCents })
+        .from(workView).innerJoin(routes, eq(routes.id, workView.routeId)).where(eq(workView.date, '2026-06-15'));
+      expect(work.sort((x, y) => x.route.localeCompare(y.route))).toEqual([
+        { route: '9000A', pieces: 4, amount: 1149 }, { route: '9000B', pieces: 3, amount: 869 },
+      ]);
+    }));
+
   it('the June 15 to 20 report matches spec §9 and shows the three sample exceptions', () =>
     withRollback(async (tx) => {
       const { out, week } = await imported(tx);

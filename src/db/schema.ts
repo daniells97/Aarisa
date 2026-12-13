@@ -374,7 +374,7 @@ export const reportImports = core.table('report_imports', {
 
 // How a client's report is read (premise 1): one active layout per operation, and what each column means.
 export const columnMeaningEnum = core.enum('column_meaning', [
-  'work_date', 'driver_code', 'driver_name', 'route_code', 'quantity', 'bonus', 'other_revenue', 'other_revenue_reason', 'expected_pay', 'ignore',
+  'work_date', 'driver_code', 'driver_name', 'route_code', 'quantity', 'bonus', 'other_revenue', 'other_revenue_reason', 'expected_pay', 'client_amount', 'ignore',
 ]);
 
 export const reportLayouts = core.table('report_layouts', {
@@ -488,6 +488,9 @@ export const workRecords = core.table('work_records', {
   driverRateCents: cents('payee_rate_cents'),
   driverPayCents: cents('pay_cents'),
   revenueCents: cents('revenue_cents'),
+  // What the client's report says it pays for this work (T-Force's Payment column, Dec 13 2026), summed per
+  // route and day. Null when the report has no such column; revenue then comes from the client rate.
+  reportedAmountCents: cents('reported_amount_cents'),
   source: sourceEnum('record_source').notNull(),
   importId: uuid('report_import_id').references(() => reportImports.id),
   importRowId: uuid('report_import_row_id').references(() => reportImportRows.id),
@@ -824,6 +827,7 @@ export const workView = core.view('v_work_records', {
   revenueCents: cents('revenue_cents'),
   source: sourceEnum('record_source').notNull(),
   importId: uuid('report_import_id'),
+  reportedAmountCents: cents('reported_amount_cents'),
   extraJobId: uuid('extra_job_id'),
   payrollRunId: uuid('payroll_run_id'),
   settlementLineId: uuid('settlement_line_id'),
