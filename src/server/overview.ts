@@ -146,15 +146,17 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
     }
     const d = listData.get(o.code)!;
     const ratesMissing = d.fig.missingRates > 0;
-    // Revenue, bonuses and profit once its rates are in.
+    // Pay and bonuses once its driver rates are in; revenue and profit once what the client pays is known too
+    // (its report's amount or a client rate) for every route-day, never a made-up $0 revenue (Dec 14 2026).
     const known = !ratesMissing && d.fig.payCents > 0;
+    const revenueKnown = known && d.fig.revenueUnknown === 0;
     return {
       ...base, kind: 'daily_list' as const,
       units: [...d.perDay.values()].reduce((a, b) => a + b, 0),
       routeDays: d.routeDays,
-      revenueCents: showMoney && known ? d.fig.revenueCents : null,
+      revenueCents: showMoney && revenueKnown ? d.fig.revenueCents : null,
       driversCents: known ? d.fig.payCents : null,
-      profitCents: showMoney && known ? d.fig.revenueCents - d.fig.payCents : null,
+      profitCents: showMoney && revenueKnown ? d.fig.revenueCents - d.fig.payCents : null,
       bonusCents: known ? d.fig.bonusCents : null,
       paidCents: known ? d.fig.paidCents : 0,
       drivers: peopleOf(o.code).size,

@@ -55,6 +55,22 @@ describe('T-Force payroll (server)', () => {
       expect(rec).toMatchObject({ reportedAmountCents: 45 * 290, revenueCents: 45 * 290, driverPayCents: 45 * 225 });
     }));
 
+  it("without Payment and without a client rate, revenue and profit stay unknown instead of a $0 revenue", () =>
+    withRollback(async (tx) => {
+      await clearTforceReports(tx);
+      await importTforce(tx, owner, { fileName: 't.csv', text: TFORCE_CSV });
+      const week = await loadTforceWeek(tx, owner, '2026-06-15');
+      for (const e of week.exceptions.filter((x) => x.status === 'open')) {
+        await resolveTforceException(tx, owner, e.id, e.type === 'low_pieces' ? { action: 'pay_as_reported' } : { action: 'not_ours' });
+      }
+      const [ecom] = await tx.select().from(serviceTypes).where(eq(serviceTypes.code, 'ecommerce'));
+      await addRate(tx, owner, { serviceTypeId: ecom!.id, tierId: null, clientRateCents: null, driverRateCents: 225, effectiveFrom: '2026-06-01' });
+      const run = await loadRun(tx, owner, await payDates(tx, owner, 'tforce', '2026-06-15', '2026-06-21'));
+      expect(run).toMatchObject({ revenueUnknown: true, totals: { payCents: 4_876 * 225, revenueCents: null, profitCents: null } });
+      expect(run.warnings.negativeDayCount).toBe(0);
+      expect(run.lines.every((l) => l.marginCents == null)).toBe(true);
+    }));
+
   it('a claimed piece is worth what the report paid a piece there', () => {
     expect(paidPerPiece([{ pieces: 1, reportedAmountCents: 290 }, { pieces: 1, reportedAmountCents: 280 }, { pieces: 3, reportedAmountCents: null }])).toBe(285);
     expect(paidPerPiece([{ pieces: 5, reportedAmountCents: null }])).toBeNull();

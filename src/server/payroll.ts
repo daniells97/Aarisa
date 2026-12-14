@@ -92,19 +92,20 @@ export async function workItems(tx: Tx, op: Operation, from: string, to: string,
     }
     const bonus = adjustments.get(e.id) ?? 0;
     if (!work.length && !bonus) continue;
-    let pay = 0, revenue = 0, missing = false;
+    let pay = 0, revenue = 0, missing = false, revenueUnknown = false;
     const missingRates: { serviceTypeId: string; tierId: string | null }[] = [];
     for (const w of work) {
       const r = rateFor(ctx.rows, w.serviceTypeId, w.tierId, e.payeeId, w.date);
       if (!r.ok) { missing = true; missingRates.push({ serviceTypeId: w.serviceTypeId, tierId: w.tierId }); continue; }
       pay += w.pieces * r.driverCents;
       // What the client's report says it pays for this work (T-Force's Payment) comes first; else pieces × the client rate.
+      if (w.reportedAmountCents == null && r.clientCents == null && w.pieces > 0) revenueUnknown = true;
       const earned = w.reportedAmountCents ?? w.pieces * (r.clientCents ?? 0);
       revenue += earned;
       snapshots.push({ record: w, values: { clientRateCents: r.clientCents, driverRateCents: r.driverCents, driverPayCents: w.pieces * r.driverCents, revenueCents: earned } });
     }
     const c = counts(ctx, work.map((w) => ({ serviceTypeId: w.serviceTypeId, tierId: w.tierId, quantity: w.pieces })));
-    items.push({ ...payee, executionId: e.id, routeId: e.routeId, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, payCents: pay + bonus, revenueCents: revenue, missingRate: missing, ...(missing ? { missingRates } : {}) });
+    items.push({ ...payee, executionId: e.id, routeId: e.routeId, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, payCents: pay + bonus, revenueCents: revenue, missingRate: missing, ...(missing ? { missingRates } : {}), ...(revenueUnknown ? { revenueUnknown } : {}) });
   }
   return { items, snapshots };
 }
@@ -235,6 +236,7 @@ export async function loadRun(tx: Tx, actor: Actor, runId: string, now = new Dat
     totals = live.totals;
   }
   lines.sort((a, b) => a.name.localeCompare(b.name));
+  const revenueUnknown = !frozen && !!live?.items.some((i) => i.revenueUnknown);
   const status: RunStatus = run?.status === 'approved' || run?.status === 'paid' || run?.status === 'reopened' ? run.status : live?.ready ? 'ready' : 'draft';
   const approver = run?.approvedBy ? (await tx.select({ name: users.name }).from(users).where(eq(users.id, run.approvedBy)))[0]?.name ?? null : null;
   const warnings = live && !frozen ? live.warnings : EMPTY_WARNINGS;
@@ -264,8 +266,10 @@ export async function loadRun(tx: Tx, actor: Actor, runId: string, now = new Dat
     canMarkPaid: owner && status === 'approved',
     canExport: can(actor.role, 'payroll.export'),
     blockers: frozen || !live ? [] : live.blockers,
-    totals: showMoney ? totals : { ...totals, revenueCents: null, otherRevenueCents: null, profitCents: null },
-    lines: lines.map((l) => (showMoney ? l : { ...l, marginCents: null })),
+    // Revenue and profit only when known: no made-up $0 revenue while what the client pays isn't (Dec 14 2026).
+    totals: showMoney && !revenueUnknown ? totals : { ...totals, revenueCents: null, otherRevenueCents: null, profitCents: null },
+    lines: lines.map((l) => (showMoney && !revenueUnknown ? l : { ...l, marginCents: null })),
+    revenueUnknown,
     // Changes since approval don't alter a frozen payment; tell the owner if live numbers moved.
     liveDiffersCents: frozen && live ? live.totals.payCents - totals.payCents : 0,
     warnings: {
@@ -501,6 +505,8 @@ export async function rangePay(tx: Tx, operationCode: string, from: string, to: 
     payCents: sum(items, 'payCents'), revenueCents: sum(items, 'revenueCents'), bonusCents: sum(items, 'bonusCents'),
     paidCents: sum(items.filter((i) => paid.has(i.date)), 'payCents'),
     missingRates: items.filter((i) => i.missingRate).length,
+    /** Route-days whose revenue isn't known (no reported amount and no client rate). */
+    revenueUnknown: items.filter((i) => i.revenueUnknown).length,
   };
 }
 

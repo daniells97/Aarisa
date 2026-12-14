@@ -16,6 +16,8 @@ export interface RunItem extends Payee {
   payCents: Cents;
   revenueCents: Cents;
   missingRate: boolean;
+  /** Some of its work has neither what the client reported it pays nor a client rate: its revenue isn't known. */
+  revenueUnknown?: boolean;
   /** An extra job pays an agreed amount but is not a route-day. */
   extraJob?: boolean;
   /** A correction for an earlier, closed period (an accepted claim): pay only, no day, no revenue. */
@@ -106,7 +108,7 @@ export function buildRun(input: RunInput) {
   if (!lines.length) blockers.push({ kind: 'no_work' });
 
   const newPayees = input.previousPayees ? lines.map(payeeKey).filter((k) => !input.previousPayees!.includes(k)) : [];
-  const negativeDays = input.items.filter((i) => !i.correction && i.revenueCents - i.payCents < 0)
+  const negativeDays = input.items.filter((i) => !i.correction && !i.revenueUnknown && i.revenueCents - i.payCents < 0)
     .map((i) => ({ payee: payeeKey(i), date: i.date, marginCents: i.revenueCents - i.payCents }))
     .sort((a, b) => a.marginCents - b.marginCents);
   return { lines, totals, blockers, ready: blockers.length === 0, warnings: { newPayees, negativeDays } };
