@@ -785,6 +785,7 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .pdt-money { text-align: right; font-weight: 700; font-size: 16px; }
 .pdt-chev { color: var(--ink-4); }
 .pdt-body { display: grid; gap: 16px; padding: 4px 20px 20px; background: var(--row-hover); }
+.pdt-money-title { margin: 0; padding: 14px 20px 0; border-top: 1px solid var(--line); font: 600 13px var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-4); }
 .pdt-sums { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .pdt-sums div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; }
 .pdt-sums dt { font-size: 13px; color: var(--ink-4); }

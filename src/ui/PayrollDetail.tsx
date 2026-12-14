@@ -126,6 +126,20 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
               )}
             </div>
           </div>
+          {data.money && (data.money.hasKnown || data.money.unknown.length > 0) && (
+            <>
+              <h3 className="pdt-money-title">{t('pdt.m.title')}</h3>
+              {data.money.hasKnown && <Figures items={[
+                { label: t('pdt.m.revenue'), value: f.money(data.money.revenueCents) },
+                { label: t('pdt.m.pay'), value: f.money(data.money.payCents) },
+                { label: t('pdt.m.profit'), value: <span className={data.money.profitCents < 0 ? 'neg' : undefined}>{f.money(data.money.profitCents)}</span>,
+                  note: data.money.revenueCents ? t('pdt.m.margin', { pct: Math.round((data.money.profitCents / data.money.revenueCents) * 100) }) : undefined },
+              ]} />}
+              {data.money.unknown.length > 0 && (
+                <p className="muted" style={{ margin: '0 20px 16px' }}>{t('pdt.m.unknown', { clients: data.money.unknown.join(', ') })}</p>
+              )}
+            </>
+          )}
           {T.missingRateDays > 0 && (
             <div className="notice pdt-missing" role="note" style={{ margin: '0 20px 16px' }}><WarningDiamond size={18} />
               <div className="stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
@@ -236,6 +250,7 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
             <div><dt>{t('pdt.f.extras')}</dt><dd className="num">{f.money(p.extraCents)}</dd></div>
             <div><dt>{t('pdt.f.repaid')}</dt><dd className="num">{f.money(p.repaidCents ? -p.repaidCents : 0)}</dd></div>
             <div className="strong"><dt>{t('pdt.net')}</dt><dd className="num">{f.money(p.netCents)}</dd></div>
+            {p.profitCents != null && <div><dt>{t('pdt.m.personProfit')}</dt><dd className={p.profitCents < 0 ? 'num neg' : 'num'}>{f.money(p.profitCents)}</dd></div>}
           </dl>
           <p className="pdt-states muted">
             {t('pdt.statesLine', { paid: f.money(p.paidCents), approved: f.money(p.approvedCents), notApproved: f.money(p.notApprovedCents) })}

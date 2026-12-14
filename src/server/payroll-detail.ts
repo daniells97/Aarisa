@@ -18,17 +18,19 @@ type DayState = 'not_approved' | 'approved' | 'paid';
 /**
  * Payroll by driver for any dates and one client or all of them (client request, Dec 9 2026): each person's
  * routes and days, extra jobs, bonuses, loans and advances, and where the money stands (not approved, approved
- * to pay, paid). It reads the same work and rates as a payment; it changes nothing. Driver pay only: no client
- * rates, revenue or profit, so it is the same for every role that sees payroll.
+ * to pay, paid). It reads the same work and rates as a payment; it changes nothing. What the client pays and the
+ * profit are added for roles that see money only (Dec 14 2026); dispatchers get the same screen without them.
  */
 export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: string; to: string; operation?: string }) {
   assertCan(actor, 'payroll.view');
+  const showMoney = can(actor.role, 'money.view');
   const ops = (await listOperations(tx, { withClosed: true })).filter((o) => !input.operation || o.code === input.operation);
   const names = await payeeNameMaps(tx);
 
   type Person = {
     key: string; driverId: string | null; contractorId: string | null; name: string; contractor: boolean;
     clients: Set<string>;
+    revenueCents: number; costCents: number; revenueUnknown: boolean;
     routes: Map<string, { client: string; code: string; days: number; units: number; payCents: number }>;
     days: { date: string; client: string; route: string | null; units: number; workCents: number; bonusCents: number; state: DayState; missingRate: boolean }[];
     extras: { date: string; client: string; service: string; serviceEs: string | null; order: string | null; note: string | null; payCents: number; state: DayState }[];
@@ -36,6 +38,8 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   const people = new Map<string, Person>();
   // Per client: the money of the days not paid yet, and days without a rate among them.
   const perClient = new Map<string, { unpaidCents: number; unpaidDays: Set<string>; missingRate: number; people: Set<string> }>();
+  // Per client: what it pays (its report's amount, else the client rate) against what its work pays the drivers.
+  const moneyOf = new Map<string, { revenueCents: number; payCents: number; unknown: boolean }>();
   // Rates missing, per client, service and tier: the first and last day that needs it (to open that rate).
   const missing = new Map<string, { operation: string; serviceTypeId: string; tierId: string | null; first: string; last: string; days: number }>();
 
@@ -58,9 +62,14 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       const p: Person = people.get(key) ?? {
         key, driverId: i.driverId, contractorId: i.contractorId, contractor: !!i.contractorId,
         name: (i.driverId ? names.driver.get(i.driverId) : i.contractorId ? names.contractor.get(i.contractorId) : null) ?? '',
-        clients: new Set<string>(), routes: new Map(), days: [], extras: [],
+        clients: new Set<string>(), routes: new Map(), days: [], extras: [], revenueCents: 0, costCents: 0, revenueUnknown: false,
       };
       p.clients.add(op.code);
+      p.revenueCents += i.revenueCents; p.costCents += i.payCents;
+      if (i.revenueUnknown) p.revenueUnknown = true;
+      const m = moneyOf.get(op.code) ?? moneyOf.set(op.code, { revenueCents: 0, payCents: 0, unknown: false }).get(op.code)!;
+      m.revenueCents += i.revenueCents; m.payCents += i.payCents;
+      if (i.revenueUnknown) m.unknown = true;
       const state = stateOf.get(i.date) ?? 'not_approved';
       const pc = perClient.get(op.code) ?? perClient.set(op.code, { unpaidCents: 0, unpaidDays: new Set(), missingRate: 0, people: new Set() }).get(op.code)!;
       pc.people.add(key);
@@ -127,6 +136,8 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       approvedCents: sum(all.filter((x) => x.state === 'approved'), (x) => x.cents),
       paidCents: sum(all.filter((x) => x.state === 'paid'), (x) => x.cents),
       missingRateDays: days.filter((d) => d.missingRate).length,
+      // What the person's work left Aarisa (what the client pays − what the person gets); money roles, when known.
+      profitCents: showMoney && !p.revenueUnknown && !days.some((d) => d.missingRate) ? p.revenueCents - p.costCents : null,
       // The person's state goes by their days, not by money (a day without a rate is $0 but still not approved).
       state: (all.some((x) => x.state === 'not_approved') ? 'not_approved' : all.some((x) => x.state === 'approved') ? 'approved' : 'paid') as DayState,
       loans: loan,
@@ -179,6 +190,16 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     deductedOnOpen: Object.fromEntries([...onOpen].filter(([, v]) => v > 0)),
     clients: ops.map((o) => o.code),
     people: list,
+    // Money roles only: the clients whose revenue is known add up; the others are named, never counted as $0.
+    money: showMoney ? (() => {
+      const known = [...moneyOf].filter(([, m]) => !m.unknown);
+      const revenueCents = sum(known, ([, m]) => m.revenueCents);
+      const payCents = sum(known, ([, m]) => m.payCents);
+      return {
+        revenueCents, payCents, profitCents: revenueCents - payCents, hasKnown: known.length > 0,
+        unknown: [...moneyOf].filter(([, m]) => m.unknown).map(([code]) => ops.find((o) => o.code === code)?.name ?? code),
+      };
+    })() : null,
     totals: {
       people: list.length,
       routeDays: sum(list, (p) => p.routeDays),
