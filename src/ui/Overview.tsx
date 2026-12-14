@@ -57,9 +57,10 @@ export function Overview({ data, userName, hourLA, weekPath }: { data: Data; use
   const max = Math.max(1, ...bars.map((d) => d.total));
   const ops = data.ops;
   const paid = ops.filter((o) => o.driversCents != null).map((o) => o.name);
-  const later = ops.filter((o) => o.driversCents == null).map((o) => o.name);
+  // A client with no work in the period has nothing to wait for: it doesn't hide the totals (Dec 14 2026).
+  const later = ops.filter((o) => o.hasData && o.driversCents == null).map((o) => o.name);
   const owedNote = !paid.length ? undefined : later.length ? t('ov.owedNoteSome', { done: paid.join(', '), later: later.join(', ') }) : paid.join(', ');
-  const profitOf = data.figures.profitOf.length < ops.length ? data.figures.profitOf.join(', ') : '';
+  const profitOf = ops.some((o) => o.hasData && !data.figures.profitOf.includes(o.name)) ? data.figures.profitOf.join(', ') : '';
   const owedFull = owedNote && data.figures.paidCents ? `${owedNote} · ${t('ov.paidOf', { amount: f.money(data.figures.paidCents) })}` : data.figures.paidCents ? t('ov.paidOf', { amount: f.money(data.figures.paidCents) }) : owedNote;
   // Under each bar: the weekday for a week; for longer periods the date now and then, so labels don't crowd.
   const every = Math.max(1, Math.ceil(bars.length / 12));
