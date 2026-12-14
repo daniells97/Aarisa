@@ -3,7 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useLocale, useT, type MessageKey } from '~/i18n';
 import { addDays, todayLA, weekStart } from '~/domain/dates';
 import type { getPayrollDetail } from '~/server/payroll-fns';
-import { Figures, Panel } from './Panel';
+import { Panel } from './Panel';
 import { buttonClass } from './Button';
 import { Pill, type PillTone } from './Pill';
 import { RoutePlate } from './RoutePlate';
@@ -102,44 +102,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
             href={`/payroll-detail-export?${new URLSearchParams({ from: data.from, to: data.to, ...(client !== 'all' ? { client } : {}) })}`}>
             {t('px.download')}
           </a>}>
-          <Figures items={[
-            { label: t('pdt.f.gross'), value: f.money(T.grossCents), note: t('pdt.f.grossNote', { people: f.number(T.people), days: f.number(T.routeDays), extras: f.number(T.extraJobs) }) },
-            { label: t('pdt.f.paid'), value: f.money(T.paidCents) },
-            { label: t('pdt.f.approved'), value: f.money(T.approvedCents), note: t('pdt.f.approvedNote') },
-            { label: t('pdt.f.notApproved'), value: f.money(T.notApprovedCents), note: t('pdt.f.notApprovedNote') },
-          ]} />
-          <div className="figures">
-            <div className="figure">
-              <span className="figure-label">{t('pdt.f.work')}</span>
-              <span className="figure-value">{f.money(T.workCents)}</span>
-              <span className="muted" style={{ fontSize: 13.5 }}>{t('pdt.f.units', { n: f.number(T.units) })}</span>
-            </div>
-            <FilterFigure label={t('pdt.f.bonus')} value={f.money(T.bonusCents)} on={only === 'bonus'} disabled={!T.bonusCents} onClick={() => pick('bonus')} />
-            <FilterFigure label={t('pdt.f.extras')} value={f.money(T.extraCents)} note={T.extraJobs ? t(T.extraJobs === 1 ? 'pa.extraOne' : 'pa.extraMany', { n: f.number(T.extraJobs) }) : undefined}
-              on={only === 'extra'} disabled={!T.extraJobs} onClick={() => pick('extra')} />
-            <div className="figure figure-pair">
-              <FilterFigure inner label={t('pdt.f.repaid')} value={f.money(T.repaidCents ? -T.repaidCents : 0)} on={only === 'repaid'} disabled={!T.repaidCents} onClick={() => pick('repaid')} />
-              {T.owedCents > 0 && (
-                <button type="button" className={only === 'owes' ? 'figure-link on' : 'figure-link'} aria-pressed={only === 'owes'} onClick={() => pick('owes')}>
-                  {t('pdt.f.owed', { amount: f.money(T.owedCents) })}
-                </button>
-              )}
-            </div>
-          </div>
-          {data.money && (data.money.hasKnown || data.money.unknown.length > 0) && (
-            <>
-              <h3 className="pdt-money-title">{t('pdt.m.title')}</h3>
-              {data.money.hasKnown && <Figures items={[
-                { label: t('pdt.m.revenue'), value: f.money(data.money.revenueCents) },
-                { label: t('pdt.m.pay'), value: f.money(data.money.payCents) },
-                { label: t('pdt.m.profit'), value: <span className={data.money.profitCents < 0 ? 'neg' : undefined}>{f.money(data.money.profitCents)}</span>,
-                  note: data.money.revenueCents ? t('pdt.m.margin', { pct: Math.round((data.money.profitCents / data.money.revenueCents) * 100) }) : undefined },
-              ]} />}
-              {data.money.unknown.length > 0 && (
-                <p className="muted" style={{ margin: '0 20px 16px' }}>{t('pdt.m.unknown', { clients: data.money.unknown.join(', ') })}</p>
-              )}
-            </>
-          )}
+          <SummaryBlocks data={data} only={only} onOnly={(k) => setOnly(k)} />
           {T.missingRateDays > 0 && (
             <div className="notice pdt-missing" role="note" style={{ margin: '0 20px 16px' }}><WarningDiamond size={18} />
               <div className="stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
@@ -169,6 +132,99 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
 }
 
 
+type Detail_ = 'bonus' | 'extra' | 'loans';
+
+/**
+ * The payroll summary as a short story (client request, Dec 14 2026): what the drivers earned, how its payment
+ * stands, and (money roles) what it leaves Aarisa. One big figure per block and its breakdown under it; bonuses,
+ * extra jobs and loans open a short list, one line each, with its total.
+ */
+function SummaryBlocks({ data, only, onOnly }: { data: Detail; only: Only | null; onOnly: (k: Only | null) => void }) {
+  const t = useT();
+  const f = useFormat();
+  const locale = useLocale();
+  const [open, setOpen] = useState<Detail_ | null>(null);
+  const T = data.totals;
+  const m = data.money;
+  const toPay = T.approvedCents + T.notApprovedCents;
+  const day = (d: string) => f.date(d, { weekday: 'short', day: 'numeric', month: 'short' });
+  const toggle = (k: Detail_) => setOpen((v) => (v === k ? null : k));
+  const Row = ({ label, cents, sign, k }: { label: string; cents: number; sign?: '−'; k?: Detail_ }) => {
+    const value = <span className="num">{sign && cents ? `${sign} ` : ''}{f.money(cents)}</span>;
+    return k && cents ? (
+      <button type="button" className={open === k ? 'sb-row sb-link on' : 'sb-row sb-link'} aria-expanded={open === k} onClick={() => toggle(k)}>
+        <span>{label} <span aria-hidden="true">{open === k ? '▴' : '▾'}</span></span>{value}
+      </button>
+    ) : <div className="sb-row"><span>{label}</span>{value}</div>;
+  };
+
+  type Line = { key: string; who: string; what: string; cents: number; note?: string };
+  const lines: Line[] = open === 'bonus'
+    ? data.people.flatMap((p) => p.days.filter((d) => d.bonusCents).map((d, i) => ({ key: `${p.key}${d.date}${i}`, who: p.name, what: [day(d.date), d.route].filter(Boolean).join(' · '), cents: d.bonusCents })))
+    : open === 'extra'
+      ? data.people.flatMap((p) => p.extras.map((x, i) => ({ key: `${p.key}${x.date}${i}`, who: p.name, what: [day(x.date), serviceLabel({ name: x.service, nameEs: x.serviceEs }, locale), x.order].filter(Boolean).join(' · '), cents: x.payCents })))
+      : open === 'loans'
+        ? data.people.flatMap((p) => (p.loans?.items ?? []).filter((l) => l.repaidInRangeCents).map((l) => ({
+          key: l.id, who: p.name, what: `${t(l.kind === 'advance' ? 'pdt.kind.advance' : 'pdt.kind.loan')} · ${day(l.givenOn)}`, cents: l.repaidInRangeCents,
+          note: l.balanceCents > 0 ? t('sb.stillOwes', { amount: f.money(l.balanceCents) }) : undefined,
+        })))
+        : [];
+  const filterFor: Record<Detail_, Only> = { bonus: 'bonus', extra: 'extra', loans: 'repaid' };
+
+  return (
+    <div className="sb">
+      <div className={m ? 'sb-blocks three' : 'sb-blocks'}>
+        <section className="sb-block" aria-labelledby="sb-earned">
+          <h3 id="sb-earned" className="sb-title">{t('sb.earned')}</h3>
+          <p className="sb-big num">{f.money(T.grossCents)}</p>
+          <Row label={t('sb.routes')} cents={T.workCents} />
+          <Row label={t('pdt.f.bonus')} cents={T.bonusCents} k="bonus" />
+          <Row label={t('pdt.f.extras')} cents={T.extraCents} k="extra" />
+          <p className="sb-note muted">{t('sb.work', { people: f.number(T.people), days: f.number(T.routeDays), units: f.number(T.units) })}</p>
+        </section>
+        <section className="sb-block" aria-labelledby="sb-pay">
+          <h3 id="sb-pay" className="sb-title">{t('sb.payment')}</h3>
+          <p className="sb-big num">{f.money(toPay)}</p>
+          <p className="sb-sub muted">{t('sb.toPay')}</p>
+          <Row label={t('pdt.f.paid')} cents={T.paidCents} />
+          <Row label={t('pdt.f.approved')} cents={T.approvedCents} />
+          <Row label={t('pdt.f.notApproved')} cents={T.notApprovedCents} />
+          <Row label={t('sb.loans')} cents={T.repaidCents} sign="−" k="loans" />
+          <div className="sb-row strong"><span>{t('sb.net')}</span><span className="num">{f.money(T.netCents)}</span></div>
+          {T.owedCents > 0 && <p className="sb-note muted">{t('pdt.f.owed', { amount: f.money(T.owedCents) })}</p>}
+        </section>
+        {m && (
+          <section className="sb-block" aria-labelledby="sb-profit">
+            <h3 id="sb-profit" className="sb-title">{t('sb.profit')}</h3>
+            {m.hasKnown ? <>
+              <p className={m.profitCents < 0 ? 'sb-big num neg' : 'sb-big num'}>{f.money(m.profitCents)}</p>
+              {m.revenueCents > 0 && <p className="sb-sub muted">{t('pdt.m.margin', { pct: Math.round((m.profitCents / m.revenueCents) * 100) })}</p>}
+              <Row label={t('pdt.m.revenue')} cents={m.revenueCents} />
+              <Row label={t('sb.driversEarned')} cents={m.payCents} sign="−" />
+            </> : <p className="sb-big muted">{t('sb.noData')}</p>}
+            {m.unknown.length > 0 && <p className="sb-note muted">{t('pdt.m.unknown', { clients: m.unknown.join(', ') })}</p>}
+          </section>
+        )}
+      </div>
+      {open && (
+        <div className="sb-detail">
+          <ul>
+            {lines.map((l) => (
+              <li key={l.key}><span><strong>{l.who}</strong> · {l.what}{l.note ? <span className="muted"> · {l.note}</span> : null}</span><span className="num">{f.money(l.cents)}</span></li>
+            ))}
+          </ul>
+          <div className="sb-detail-foot">
+            <button type="button" className="linklike" aria-pressed={only === filterFor[open]} onClick={() => onOnly(only === filterFor[open] ? null : filterFor[open])}>
+              {t(only === filterFor[open] ? 'pdt.showAll' : 'sb.onlyThese')}
+            </button>
+            <strong className="num">{t('sb.total', { amount: f.money(lines.reduce((s, l) => s + l.cents, 0)) })}</strong>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 type Only = 'bonus' | 'extra' | 'repaid' | 'owes';
 const ONLY: Record<Only, (p: Person) => boolean> = {
   bonus: (p) => p.bonusCents > 0,
@@ -176,17 +232,6 @@ const ONLY: Record<Only, (p: Person) => boolean> = {
   repaid: (p) => p.repaidCents > 0,
   owes: (p) => (p.loans?.owedCents ?? 0) > 0,
 };
-
-/** A summary figure that filters the people below when tapped. */
-function FilterFigure({ label, value, note, on, disabled, onClick, inner }: { label: string; value: string; note?: string; on: boolean; disabled: boolean; onClick: () => void; inner?: boolean }) {
-  return (
-    <button type="button" className={`${inner ? '' : 'figure '}figure-btn${on ? ' on' : ''}`} aria-pressed={on} disabled={disabled} onClick={onClick}>
-      <span className="figure-label">{label}</span>
-      <span className="figure-value">{value}</span>
-      {note && <span className="muted" style={{ fontSize: 13.5 }}>{note}</span>}
-    </button>
-  );
-}
 
 /**
  * At most three small marks under a person's name, only when there is something (client request, Dec 9 2026):
