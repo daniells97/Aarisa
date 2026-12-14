@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from '@tanstack/react-router';
-import { useT, type MessageKey } from '~/i18n';
+import { useLocale, useT, type MessageKey } from '~/i18n';
 import { todayLA } from '~/domain/dates';
-import { createDriverNote, createLoan, getDriverFile, resolveDriverNote } from '~/server/ledger-fns';
+import { createDriverNote, createDriverRate, createLoan, getDriverFile, getDriverRates, resolveDriverNote } from '~/server/ledger-fns';
+import { serviceLabel } from './service-label';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 import { FormError, SelectField, TextField } from './Field';
@@ -26,6 +27,7 @@ export function DriverFile({ driverId, name, onClose }: { driverId: string; name
       {!file ? <p className="muted">{t('common.loading')}</p> : (
         <div className="stack">
           <Details file={file} />
+          <Rates driverId={driverId} />
           <Notes file={file} onChange={reload} />
           <Loans file={file} onChange={reload} />
         </div>
@@ -159,6 +161,96 @@ function Loans({ file, onChange }: { file: File; onChange: () => Promise<void> }
           <div className="row" style={{ justifyContent: 'flex-end' }}><Button type="submit" variant="primary">{t('df.addLoan')}</Button></div>
         </form>
       )}
+    </section>
+  );
+}
+
+type Rates_ = Awaited<ReturnType<typeof getDriverRates>>;
+
+/**
+ * What the person earns per piece (Dec 14 2026): the general rate of each service, and their own when Aarisa
+ * negotiated one with them. The owner sets a new one from a date with the reason; it never changes in place.
+ */
+function Rates({ driverId }: { driverId: string }) {
+  const t = useT();
+  const f = useFormat();
+  const locale = useLocale();
+  const router = useRouter();
+  const toast = useToast();
+  const [data, setData] = useState<Rates_ | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [form, setForm] = useState({ amount: '', from: todayLA(), reason: '' });
+  const [error, setError] = useState<string | null>(null);
+  const reload = async () => setData(await getDriverRates({ data: { driverId } }));
+  useEffect(() => { void reload(); }, [driverId]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data) return null;
+  const lines = data.canEdit ? data.lines : data.lines.filter((l) => l.generalCents != null || l.history.length);
+  if (!lines.length) return null;
+  const save = async (e: React.FormEvent, l: Rates_['lines'][number]) => {
+    e.preventDefault();
+    const cents = parseAmount(form.amount);
+    if (cents == null) return setError(t('error.invalid_amount'));
+    if (!form.reason.trim()) return setError(t('error.reason_required'));
+    const res = await createDriverRate({ data: { driverId, serviceTypeId: l.serviceTypeId, tierId: l.tierId, rateCents: cents, effectiveFrom: form.from, reason: form.reason } });
+    if (!res.ok) return setError(t(`error.${res.code}` as MessageKey));
+    setEditing(null); setError(null);
+    toast(t('dr.saved'));
+    await reload(); await router.invalidate();
+  };
+  return (
+    <section className="stack" aria-labelledby="df-rates" style={{ gap: 8 }}>
+      <h3 id="df-rates" style={{ margin: 0 }}>{t('dr.title')}</h3>
+      <ul className="dr-list">
+        {lines.map((l) => {
+          const name = [l.client, serviceLabel({ name: l.service, nameEs: l.serviceEs }, locale), l.tier].filter(Boolean).join(' · ');
+          const open = editing === l.key;
+          return (
+            <li key={l.key} className="dr-line">
+              <div className="dr-head">
+                <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+                  <strong>{name}</strong>
+                  <span className="muted" style={{ fontSize: 13.5 }}>
+                    {l.ownCents != null
+                      ? t('dr.ownSince', { date: f.date(l.ownFrom!, { day: 'numeric', month: 'short', year: 'numeric' }), general: f.money(l.generalCents) })
+                      : t('dr.usesGeneral')}
+                  </span>
+                </div>
+                <strong className="num dr-amount">{f.money(l.ownCents ?? l.generalCents)}</strong>
+              </div>
+              {l.history.length > 0 && (
+                <ul className="dr-history">
+                  {l.history.map((h) => (
+                    <li key={h.from}>
+                      <span>{t(h.future ? 'dr.from' : 'dr.since', { date: f.date(h.from, { day: 'numeric', month: 'short', year: 'numeric' }) })}{h.reason ? ` · ${h.reason}` : ''}{h.by ? ` · ${h.by}` : ''}</span>
+                      <span className="num">{f.money(h.cents)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {data.canEdit && !open && (
+                <button type="button" className="linklike dr-open" onClick={() => { setEditing(l.key); setError(null); setForm({ amount: '', from: todayLA(), reason: '' }); }}>
+                  {t(l.history.length ? 'dr.change' : 'dr.set')}
+                </button>
+              )}
+              {open && (
+                <form className="stack dr-form" onSubmit={(e) => void save(e, l)}>
+                  <div className="grid-2">
+                    <TextField label={t('dr.amount')} inputMode="decimal" required placeholder={l.generalCents != null ? (l.generalCents / 100).toFixed(2) : '0.00'} value={form.amount} onChange={(e) => setForm((s) => ({ ...s, amount: e.target.value }))} />
+                    <TextField label={t('dr.fromLabel')} type="date" required value={form.from} onChange={(e) => setForm((s) => ({ ...s, from: e.target.value }))} />
+                  </div>
+                  <TextField label={t('dr.reason')} hint={t('dr.reasonHint')} required maxLength={300} value={form.reason} onChange={(e) => setForm((s) => ({ ...s, reason: e.target.value }))} />
+                  <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>{t('dr.note')}</p>
+                  <FormError>{error}</FormError>
+                  <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                    <Button type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
+                    <Button type="submit" variant="primary">{t('dr.save')}</Button>
+                  </div>
+                </form>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

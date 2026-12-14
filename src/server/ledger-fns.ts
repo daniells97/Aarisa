@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { todayLA } from '~/domain/dates';
 import { driverProfiles } from './people';
 import { read, run } from './fn';
+import { addDriverRate, loadDriverRates } from './driver-rates';
 import { dayNotesLoans, addDriverNote, addLoan, deductLoan, ledgerOverview, loadDriverFile, loansForRun, removeDeduction, setNoteResolved } from './driver-ledger';
 
 const uuid = z.string().uuid();
@@ -47,3 +48,13 @@ export const getLedgerOverview = createServerFn({ method: 'GET' }).handler(() =>
 export const getDayNotesLoans = createServerFn({ method: 'GET' })
   .validator(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
   .handler(({ data }) => read('payroll.view', (tx, actor) => dayNotesLoans(tx, actor, data.date)));
+
+/** A driver's rates: the general one and their own, with history (driver pay only). */
+export const getDriverRates = createServerFn({ method: 'GET' })
+  .validator(z.object({ driverId: uuid }))
+  .handler(({ data }) => read('payroll.view', (tx, actor) => loadDriverRates(tx, actor, data.driverId, todayLA())));
+
+/** A new rate for one driver from a date, with the reason (owner). */
+export const createDriverRate = createServerFn({ method: 'POST' })
+  .validator(z.object({ driverId: uuid, serviceTypeId: uuid, tierId: uuid.nullable(), rateCents: z.number().int().min(0).max(100_000), effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), reason: z.string().max(300) }))
+  .handler(({ data }) => run('setup.edit', async (tx, actor) => (await addDriverRate(tx, actor, data)).id));
