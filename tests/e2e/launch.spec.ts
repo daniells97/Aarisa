@@ -10,7 +10,7 @@ test('Notes and loans at the top opens anyone’s file, even with no route that 
   await expect(picker).toBeFocused();
   await picker.fill('robert');
   await page.getByRole('option', { name: /Robert Arteaga/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Robert Arteaga: notes and loans' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Robert Arteaga: rate, notes and loans' })).toBeVisible();
 });
 
 test('an extra job opened from Daily operations goes back there', async ({ page }) => {

@@ -82,7 +82,7 @@ test("each person's notes and loans, and an extra job for them, open from the da
   await signInAs(page, 'dispatcher', '/tforce/today?date=2026-06-18');
   await openLine(page, isMobile, 'Robert Arteaga');
   await page.getByRole('button', { name: 'Notes and loans of Robert Arteaga' }).locator('visible=true').first().click();
-  await expect(page.getByRole('dialog', { name: 'Robert Arteaga: notes and loans' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Robert Arteaga: rate, notes and loans' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Log an extra job for Robert Arteaga' }).locator('visible=true').first().click();
   await expect(page).toHaveURL(/extra-jobs\/new\?.*payee=d%3A/);

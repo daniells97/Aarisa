@@ -202,7 +202,7 @@ function Rates({ driverId }: { driverId: string }) {
       <h3 id="df-rates" style={{ margin: 0 }}>{t('dr.title')}</h3>
       <ul className="dr-list">
         {lines.map((l) => {
-          const name = [l.client, serviceLabel({ name: l.service, nameEs: l.serviceEs }, locale), l.tier].filter(Boolean).join(' · ');
+          const name = [l.client, l.tier ?? serviceLabel({ name: l.service, nameEs: l.serviceEs }, locale)].join(' · ');
           const open = editing === l.key;
           return (
             <li key={l.key} className="dr-line">
@@ -215,7 +215,15 @@ function Rates({ driverId }: { driverId: string }) {
                       : t('dr.usesGeneral')}
                   </span>
                 </div>
-                <strong className="num dr-amount">{f.money(l.ownCents ?? l.generalCents)}</strong>
+                <div className="dr-right">
+                  <strong className="num dr-amount">{f.money(l.ownCents ?? l.generalCents)}</strong>
+                  {data.canEdit && !open && (
+                    <Button size="sm" aria-label={`${t(l.history.length ? 'dr.change' : 'dr.set')}: ${name}`}
+                      onClick={() => { setEditing(l.key); setError(null); setForm({ amount: '', from: todayLA(), reason: '' }); }}>
+                      {t(l.history.length ? 'dr.changeShort' : 'dr.setShort')}
+                    </Button>
+                  )}
+                </div>
               </div>
               {l.history.length > 0 && (
                 <ul className="dr-history">
@@ -226,11 +234,6 @@ function Rates({ driverId }: { driverId: string }) {
                     </li>
                   ))}
                 </ul>
-              )}
-              {data.canEdit && !open && (
-                <button type="button" className="linklike dr-open" onClick={() => { setEditing(l.key); setError(null); setForm({ amount: '', from: todayLA(), reason: '' }); }}>
-                  {t(l.history.length ? 'dr.change' : 'dr.set')}
-                </button>
               )}
               {open && (
                 <form className="stack dr-form" onSubmit={(e) => void save(e, l)}>
