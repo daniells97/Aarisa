@@ -94,6 +94,12 @@ export async function loadHovershipDay(tx: Tx, actor: Actor, date: string, opera
   const taken = new Map<string, string[]>();
   for (const r of rows) if (r.status !== 'off' && r.status !== 'covered') for (const s of r.sortCodes) taken.set(s.code, [...(taken.get(s.code) ?? []), r.name]);
   const count = (s: HovershipStatus) => rows.filter((r) => r.status === s).length;
+  // A route two people run the same day: marked on both, with whom (the pieces get split when the report comes).
+  const withShares = rows.map((r) => ({
+    ...r,
+    shared: r.status === 'off' || r.status === 'covered' ? [] : r.sortCodes.filter((s) => (taken.get(s.code)?.length ?? 0) > 1)
+      .map((s) => ({ id: s.id, code: s.code, with: taken.get(s.code)!.filter((n) => n !== r.name) })),
+  }));
 
   const name = new Map([...options, ...ran].map((x) => [x.id, x.code]));
   const driverOf = new Map(days.map((d) => [d.id, people.find((p) => p.id === d.payeeDriverId)?.fullName ?? '']));
@@ -103,7 +109,7 @@ export async function loadHovershipDay(tx: Tx, actor: Actor, date: string, opera
     canEdit: can(actor.role, 'drivers.confirm_today'),
     payroll: await dayPayrollState(tx, op, date),
     canLogExtra: can(actor.role, 'extra_jobs.log'),
-    rows,
+    rows: withShares,
     // People not on the list yet, for "Add driver".
     options: {
       sortCodes: options,
@@ -169,7 +175,7 @@ export async function sendHovershipList(tx: Tx, actor: Actor, date: string, oper
  * The routes a Hovership driver runs on a day, replacing what was there. The usual routes confirm the day,
  * others are a change, none means off. Someone with no usual routes yet keeps these as usual from now on.
  */
-export async function setHovershipRoutes(tx: Tx, actor: Actor, input: { date: string; driverId: string; sortCodeIds: string[]; operation?: string }, opts: { skipTaken?: boolean; proposed?: boolean } = {}) {
+export async function setHovershipRoutes(tx: Tx, actor: Actor, input: { date: string; driverId: string; sortCodeIds: string[]; operation?: string; share?: boolean }, opts: { skipTaken?: boolean; proposed?: boolean } = {}) {
   assertCan(actor, 'drivers.confirm_today');
   const op = await operationFor(tx, input.operation, 'report_code');
   await assertNotLocked(tx, op, input.date);
@@ -185,12 +191,16 @@ export async function setHovershipRoutes(tx: Tx, actor: Actor, input: { date: st
   if (!usual.length && wanted.length) await saveUsual(tx, actor, person.id, wanted, []);
 
   const payeeId = (await payeeIdOf(tx, { driverId: person.id, contractorId: null }))!;
-  // A route is run by one person a day: someone else's route is refused (or, when confirming usual routes, left with them).
+  // A route is run by one person a day: someone else's route is refused (or, when confirming usual routes, left with them),
+  // unless the person says two of them share it that day (Hovership, Dec 16 2026): then both keep it, marked as shared.
   const [mine] = await tx.select({ id: routeExecutions.id }).from(routeExecutions).where(and(eq(routeExecutions.operationId, op.id), eq(routeExecutions.date, input.date),
     eq(routeExecutions.payeeId, payeeId), eq(routeExecutions.kind, 'route'), isNull(routeExecutions.routeId)));
   const taken = await sortCodesTaken(tx, op.id, input.date, wanted, mine?.id);
-  if (taken.length && !opts.skipTaken) throw new RuleError('route_taken');
-  wanted = wanted.filter((x) => !taken.includes(x));
+  // Routes this person already shares keep being shared when they edit their other routes.
+  const had = mine ? (await tx.select({ id: executionSortCodes.sortCodeId }).from(executionSortCodes).where(eq(executionSortCodes.executionId, mine.id))).map((x) => x.id) : [];
+  const sharing = opts.skipTaken ? taken.filter((x) => had.includes(x)) : input.share ? taken : taken.filter((x) => had.includes(x));
+  if (taken.some((x) => !sharing.includes(x)) && !opts.skipTaken) throw new RuleError('route_taken');
+  wanted = wanted.filter((x) => !taken.includes(x) || sharing.includes(x));
   let [day] = await tx.select().from(routeExecutions).where(and(eq(routeExecutions.operationId, op.id), eq(routeExecutions.date, input.date),
     eq(routeExecutions.payeeId, payeeId), eq(routeExecutions.kind, 'route'), isNull(routeExecutions.routeId)));
   if (!day) {
@@ -207,7 +217,7 @@ export async function setHovershipRoutes(tx: Tx, actor: Actor, input: { date: st
   const before = (await tx.select({ id: executionSortCodes.sortCodeId }).from(executionSortCodes).where(eq(executionSortCodes.executionId, day!.id))).map((x) => x.id);
   await tx.delete(executionSortCodes).where(eq(executionSortCodes.executionId, day!.id));
   if (wanted.length) await tx.insert(executionSortCodes).values(wanted.map((sortCodeId) => ({ executionId: day!.id, sortCodeId, createdBy: actor.userId })));
-  await audit(tx, { table: 'execution_sort_codes', recordId: day!.id, action: 'update', before: { sortCodeIds: before }, after: { sortCodeIds: wanted }, userId: actor.userId, source: actor.source });
+  await audit(tx, { table: 'execution_sort_codes', recordId: day!.id, action: 'update', before: { sortCodeIds: before }, after: sharing.length ? { sortCodeIds: wanted, sharedSortCodeIds: sharing } : { sortCodeIds: wanted }, userId: actor.userId, source: actor.source });
   return wanted;
 }
 

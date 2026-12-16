@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { useT, type MessageKey } from '~/i18n';
 import { addDays, todayLA } from '~/domain/dates';
 import { copyHovershipPrevious, removeHovershipRow, setHovershipRowStatus, sendHovershipList, addHovershipDriver, coverHovershipDriver, restoreHovershipDrivers, confirmHovershipUsual, getHovershipDay, saveHovershipRoutes, unconfirmHovershipUsual } from '~/server/hovership-fns';
-import { Button, Icon, PageHead, Panel, PersonPicker, Pill, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast, type PillTone } from '~/ui';
+import { Button, Dialog, Icon, PageHead, Panel, PersonPicker, Pill, RoutePlate, WarningDiamond, buttonClass, useFormat, useToast, type PillTone } from '~/ui';
 import { DayTabs } from '~/ui/DayTabs';
 import { PastDayGuard } from '~/ui/PastDayGuard';
 import { PersonActions } from '~/ui/PersonActions';
@@ -57,6 +57,21 @@ function HovershipTodayPage() {
   const router = useRouter();
   const toast = useToast();
   const [sending, setSending] = useState(false);
+  // A route someone else already has today: asked whether the two share it (Dec 16 2026).
+  const [sharing, setSharing] = useState<{ row: Row; ids: string[]; codes: string; who: string } | null>(null);
+  const saveRoutes = async (r: Row, ids: string[], share = false) => {
+    const res = await saveHovershipRoutes({ data: { date: day.date, driverId: r.driverId, sortCodeIds: ids, share } });
+    if (!res.ok) {
+      if (res.code !== 'route_taken' || share) return toast(t(`error.${res.code}` as MessageKey));
+      const others = day.rows.filter((o) => o.driverId !== r.driverId && o.status !== 'off' && o.status !== 'covered');
+      const added = ids.filter((id) => !r.sortCodes.some((s) => s.id === id) && others.some((o) => o.sortCodes.some((s) => s.id === id)));
+      const codes = added.map((id) => day.options.sortCodes.find((s) => s.id === id)?.code ?? '').filter(Boolean);
+      const who = [...new Set(others.filter((o) => o.sortCodes.some((s) => added.includes(s.id))).map((o) => o.name))];
+      return setSharing({ row: r, ids, codes: codes.join(', '), who: who.join(', ') });
+    }
+    if (share) toast(t('hd.shareDone'));
+    await router.invalidate();
+  };
   const { session } = Route.useRouteContext();
   const canManageTeam = !!session.user && can(session.user.role, 'team.manage');
   const dateLabel = f.date(day.date, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -159,11 +174,15 @@ function HovershipTodayPage() {
     <span className="sort-codes">{r.usual.map((u) => <span key={u.id} className="sort-chip">{u.code}</span>)}<span className="sort-hint">{t('hd.runBy', { name: r.today.name })}</span></span>
   ) : (
     <SortCodes onCreate={createSortCode} value={r.sortCodes} suggested={r.suggested} options={day.options.sortCodes} disabled={!day.canEdit} label={t('hd.routesOf', { name: r.name, date: dateLabel })}
-      onChange={async (ids) => {
-        const res = await saveHovershipRoutes({ data: { date: day.date, driverId: r.driverId, sortCodeIds: ids } });
-        if (!res.ok) return toast(t(`error.${res.code}` as MessageKey));
-        await router.invalidate();
-      }} />
+      shared={r.shared.map((s) => s.id)}
+      onChange={(ids) => void saveRoutes(r, ids)} />
+  );
+  // Shared routes stand out under the routes: with whom, and that the pieces get split later.
+  const sharedNote = (r: Row) => r.shared.length > 0 && (
+    <span className="shared-note">
+      <WarningDiamond size={18} />
+      <span>{r.shared.map((s) => t('hd.sharedWith', { route: s.code, who: s.with.join(', ') })).join(' · ')}</span>
+    </span>
   );
 
   // Under the name: where today's routes came from, and the usual ones when they differ.
@@ -219,6 +238,14 @@ function HovershipTodayPage() {
   return (
     <>
       {newPersonDialog}
+      <Dialog open={!!sharing} onClose={() => setSharing(null)} title={t('hd.shareTitle', { route: sharing?.codes ?? '' })}
+        footer={<>
+          <Button onClick={() => setSharing(null)}>{t('hd.shareNo')}</Button>
+          <Button variant="primary" onClick={() => { const s = sharing!; setSharing(null); void saveRoutes(s.row, s.ids, true); }}>{t('hd.shareYes')}</Button>
+        </>}>
+        <p style={{ marginTop: 0 }}>{t('hd.shareAsk', { route: sharing?.codes ?? '', who: sharing?.who ?? '', name: sharing?.row.name ?? '' })}</p>
+        <p className="muted" style={{ marginBottom: 0 }}>{t('hd.shareHint')}</p>
+      </Dialog>
       {sending && (
         <SendListDialog recipients={day.recipients} people={day.rows.length} withoutCode={0}
           sentAt={day.sent?.at ?? null} changed={!!day.sent?.changed} canManageTeam={canManageTeam}
@@ -284,7 +311,7 @@ function HovershipTodayPage() {
                       <tr key={r.driverId}>
                         <td>{picker(r)}<span className="sub">{r.status === 'covered' ? t('hd.coversFor', { name: r.name }) + ' · ' : ''}{about(r)}</span>{actions(r)}</td>
                         <td className="code-cell">{r.code ? <RoutePlate code={r.code} /> : <span className="cell-text muted">–</span>}</td>
-                        <td>{routesOf(r)}</td>
+                        <td>{routesOf(r)}{sharedNote(r)}</td>
                         <td><span className="status-cell">{statusCell(r)}{removeX(r)}</span></td>
                       </tr>
                     ))}
@@ -307,6 +334,7 @@ function HovershipTodayPage() {
                           <span className="cc-meta">
                             {r.code && <RoutePlate code={r.code} size="sm" />}
                             {r.sortCodes.length > 0 && <span className="cc-routes">{r.sortCodes.map((x) => x.code).join(', ')}</span>}
+                            {r.shared.length > 0 && <Pill tone="warn">{t('hd.sharedPill')}</Pill>}
                           </span>
                           <Icon name="chevronDown" width={18} height={18} className="icon cc-chev" />
                         </button>
@@ -317,6 +345,7 @@ function HovershipTodayPage() {
                         {picker(r)}
                         <span className="sub">{r.status === 'covered' ? t('hd.coversFor', { name: r.name }) + ' · ' : ''}{about(r)}</span>
                         {routesOf(r)}
+                        {sharedNote(r)}
                         {actions(r)}
                       </div>}
                     </li>

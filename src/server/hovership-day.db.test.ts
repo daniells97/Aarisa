@@ -37,6 +37,15 @@ describe("Today's drivers for Hovership", () => {
       expect(after.summary.working).toBe(2);
       expect(after.summary.unassigned).not.toContain('200');
       expect(after.summary.shared).toEqual([]);
+      // Two people can share a route when they say so (Dec 16 2026): marked on both, and kept when b edits other routes.
+      await setHovershipRoutes(tx, owner, { date: DATE, driverId: b!, sortCodeIds: [id('203'), id('202')], share: true });
+      await setHovershipRoutes(tx, owner, { date: DATE, driverId: b!, sortCodeIds: [id('202')] });
+      const both = await loadHovershipDay(tx, owner, DATE);
+      expect(both.rows.find((r) => r.driverId === b)!.shared).toMatchObject([{ code: '202', with: [both.rows.find((r) => r.driverId === a)!.name] }]);
+      expect(both.rows.find((r) => r.driverId === a)!.shared.map((s) => s.code)).toEqual(['202']);
+      expect(both.summary.shared).toHaveLength(1);
+      await expect(setHovershipRoutes(tx, owner, { date: DATE, driverId: b!, sortCodeIds: [id('202'), id('200')] })).rejects.toMatchObject({ code: 'route_taken' });
+      await setHovershipRoutes(tx, owner, { date: DATE, driverId: b!, sortCodeIds: [id('203')] });
       // A day with routes but no report yet pays nothing and adds no driver-day.
       expect((await rangePay(tx, 'hovership', DATE, DATE)).payCents).toBe(payBefore);
     }));

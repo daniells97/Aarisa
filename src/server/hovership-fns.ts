@@ -66,7 +66,7 @@ export const getHovershipDay = createServerFn({ method: 'GET' })
   .handler(({ data }) => read('payroll.view', (tx, actor) => loadHovershipDay(tx, actor, data.date, data.operation)));
 
 export const saveHovershipRoutes = createServerFn({ method: 'POST' })
-  .validator(z.object({ date: isoDate, driverId: z.string().uuid(), sortCodeIds: z.array(z.string().uuid()).max(20), operation }))
+  .validator(z.object({ date: isoDate, driverId: z.string().uuid(), sortCodeIds: z.array(z.string().uuid()).max(20), operation, share: z.boolean().optional() }))
   .handler(({ data }) => run('drivers.confirm_today', (tx, actor) => setHovershipRoutes(tx, actor, data)));
 
 export const confirmHovershipUsual = createServerFn({ method: 'POST' })
