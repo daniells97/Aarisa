@@ -76,6 +76,39 @@ describe('payroll by driver (server)', () => {
       await expect(editPayment(tx, owner, res2.runId)).rejects.toMatchObject({ code: 'not_approved' });
     }));
 
+  it('optionally pays only the people and days picked; the rest stays to approve and pay later', () =>
+    withRollback(async (tx) => {
+      await clearHovership(tx);
+      await importHovership(tx, actorAs('owner'), { fileName: 'f.csv', text: HOVERSHIP_CSV });
+      const [u] = await tx.insert(users).values({ zitadelSub: 'test:pd-pick', name: 'Owner K', email: 'pk@test', role: 'owner' }).returning();
+      const owner = actorAs('owner', u!.id);
+      const range = { from: '2026-06-15', to: '2026-06-21', operation: 'hovership' };
+      const d = await loadPayrollDetail(tx, owner, range);
+      const [a, b] = d.people.filter((p) => p.payeeId && p.days.some((x) => !x.missingRate));
+      const dayA = a!.days.find((x) => !x.missingRate)!;
+      const cents = dayA.workCents + dayA.bonusCents + a!.extras.filter((x) => x.date === dayA.date).reduce((s, x) => s + x.payCents, 0);
+      const items = [{ date: dayA.date, payeeId: a!.payeeId! }];
+      await expect(approvePayDates(tx, owner, { ...range, expectedCents: cents + 1, deductions: [], items })).rejects.toMatchObject({ code: 'total_changed' });
+      const res = await approvePayDates(tx, owner, { ...range, expectedCents: cents, deductions: [], items });
+      expect(res.payCents).toBe(cents);
+      const after = await loadPayrollDetail(tx, owner, range);
+      const pa = after.people.find((p) => p.key === a!.key)!;
+      expect(pa.days.find((x) => x.date === dayA.date)!.state).toBe('paid');
+      expect(after.people.find((p) => p.key === b!.key)!.days.every((x) => x.state === 'not_approved')).toBe(true);
+      // Paying it again is refused; the rest of the dates can still be paid the usual way, without paying it twice.
+      await expect(approvePayDates(tx, owner, { ...range, expectedCents: cents, deductions: [], items })).rejects.toMatchObject({ code: 'dates_already_paid' });
+      await markRunPaid(tx, owner, res.runId);
+      // Another person's day that same date is still open to changes (only person A is paid there).
+      if (b!.days.some((x) => x.date === dayA.date) && b!.driverId) await setDayBonus(tx, owner, { operation: 'hovership', date: dayA.date, driverId: b!.driverId, bonusCents: 1_00 });
+      const rest = await loadPayrollDetail(tx, owner, range);
+      const unpaid = rest.totals.grossCents - rest.totals.paidCents;
+      const res2 = await approvePayDates(tx, owner, { ...range, expectedCents: unpaid, deductions: [] });
+      expect(res2.payCents).toBe(unpaid);
+      const end = await loadPayrollDetail(tx, owner, range);
+      expect(end.totals.notApprovedCents + end.totals.approvedCents).toBe(0);
+      expect(end.totals.paidCents).toBe(end.totals.grossCents);
+    }));
+
   it('every role that sees payroll can read it; it shows driver pay only', () =>
     withRollback(async (tx) => {
       const d = await loadPayrollDetail(tx, actorAs('dispatcher'), { from: '2026-06-15', to: '2026-06-21' });

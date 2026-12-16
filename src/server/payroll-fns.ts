@@ -54,7 +54,8 @@ const opCode = z.string().regex(/^[a-z0-9_]{1,40}$/);
 /** Approves the days and the payment of the dates in one step, from Payroll by driver (Dec 9 2026). */
 export const approvePayment = createServerFn({ method: 'POST' })
   .validator(z.object({ operation: opCode, from: isoDate, to: isoDate, expectedCents: z.number().int(),
-    deductions: z.array(z.object({ loanId: uuid, amountCents: z.number().int().min(0).max(100_000_00) })).max(200) }))
+    deductions: z.array(z.object({ loanId: uuid, amountCents: z.number().int().min(0).max(100_000_00) })).max(200),
+    items: z.array(z.object({ date: isoDate, payeeId: uuid })).max(5000).optional() }))
   .handler(({ data }) => run('payroll.approve', async (tx, actor) => {
     const { approvePayDates } = await import('./pay-dates');
     return approvePayDates(tx, actor, data);

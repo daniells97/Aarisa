@@ -59,18 +59,22 @@ export async function tierIdsByCode(tx: Tx, serviceTypeId: string) {
 
 /** Whether every day from `from` to `to` is paid (rule 3: a paid day never changes). */
 export async function allDaysPaid(tx: Tx, operationId: string, from: string, to: string) {
-  const rows = await tx.select({ date: approvedDays.date }).from(approvedDays)
-    .where(and(eq(approvedDays.operationId, operationId), gte(approvedDays.date, from), lte(approvedDays.date, to), isNotNull(approvedDays.payrollRunId)));
-  return rows.length === daysBetween(from, to) + 1;
+  // A day is paid when it has approvals and all of them are paid (the whole day, or each person's).
+  const rows = await tx.select({ date: approvedDays.date, runId: approvedDays.payrollRunId }).from(approvedDays)
+    .where(and(eq(approvedDays.operationId, operationId), gte(approvedDays.date, from), lte(approvedDays.date, to)));
+  const open = new Set(rows.filter((r) => !r.runId).map((r) => r.date));
+  return new Set(rows.filter((r) => r.runId && !open.has(r.date)).map((r) => r.date)).size === daysBetween(from, to) + 1;
 }
 
-export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: string; payCycle: PayCycle; active?: boolean; endDate?: string | null }, date: string) {
+export async function assertNotLocked(tx: Tx, op: { id: string; cycleAnchor: string; payCycle: PayCycle; active?: boolean; endDate?: string | null }, date: string, payeeId?: string | null) {
   // A closed contract takes no work after its last day (corrections up to that day still go in).
   if (op.active === false && (!op.endDate || date > op.endDate)) throw new RuleError('contract_closed');
   // Rule 3: an approved day is locked; a paid one for good (the owner takes the approval back while unpaid).
-  const [ok] = await tx.select({ runId: approvedDays.payrollRunId }).from(approvedDays).where(and(eq(approvedDays.operationId, op.id), eq(approvedDays.date, date))).limit(1);
-  if (ok?.runId) throw new RuleError('period_locked');
-  if (ok) throw new RuleError('day_approved');
+  // With a person (a change to their work only), a day where only other people were approved stays open to them.
+  const rows = await tx.select({ runId: approvedDays.payrollRunId, payeeId: approvedDays.payeeId }).from(approvedDays).where(and(eq(approvedDays.operationId, op.id), eq(approvedDays.date, date)));
+  const hit = payeeId ? rows.filter((r) => !r.payeeId || r.payeeId === payeeId) : rows;
+  if (hit.some((r) => r.runId)) throw new RuleError('period_locked');
+  if (hit.length) throw new RuleError('day_approved');
 }
 
 /**

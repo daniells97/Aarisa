@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { approvedDays, executionView, exceptions, otherRevenues, payAdjustments, payPeriods, payrollLines, payrollRuns, users, workRecords, workView } from '~/db/schema';
 import { addDays, todayLA } from '~/domain/dates';
@@ -14,6 +14,7 @@ import { getOperation, listOperations, type Operation } from './ops';
 import { counts, valuationContext } from './valuation';
 import { payeeIdOf, payeeIdsByKey, payeeRefs } from './executions';
 import { contractorProfiles, driverProfiles } from './people';
+import { approvalLookup, approvalRows } from './approvals';
 
 // Payments (client decision, Dec 9 2026; docs/open-questions.md #52). Approving and paying are separate:
 // the owner approves days on the review screens, and a payment pays the approved days of the dates the owner
@@ -110,13 +111,6 @@ export async function workItems(tx: Tx, op: Operation, from: string, to: string,
   return { items, snapshots };
 }
 
-/** Approved days of an operation in dates, with the payment that paid each (null while unpaid). */
-async function approvedIn(tx: Tx, operationId: string, from: string | null, to: string) {
-  return tx.select({ id: approvedDays.id, date: approvedDays.date, runId: approvedDays.payrollRunId }).from(approvedDays)
-    .where(and(eq(approvedDays.operationId, operationId), from ? gte(approvedDays.date, from) : undefined, lte(approvedDays.date, to)))
-    .orderBy(approvedDays.date);
-}
-
 /** Late corrections of the operation waiting for a payment (an accepted claim on a day already paid). */
 async function waitingCorrections(tx: Tx, operationId: string) {
   return tx.select({ adj: payAdjustments }).from(payAdjustments)
@@ -141,21 +135,32 @@ async function previousPayees(tx: Tx, operationId: string, exceptRunId: string |
  * includesEarlier, before them) not paid by another payment, plus the late corrections waiting and the loan
  * repayments the owner put on it. Once approved, exactly the days it paid.
  */
-async function computePayment(tx: Tx, op: Operation, period: Period, run: Run | null) {
-  const approved = await approvedIn(tx, op.id, period.includesEarlier ? null : period.startDate, period.endDate);
+async function computePayment(tx: Tx, op: Operation, period: Period, run: Run | null, only?: Set<string>) {
+  const approved = await approvalRows(tx, op.id, period.includesEarlier ? null : period.startDate, period.endDate);
   const frozen = frozenStatus(run);
-  const days = approved.filter((d) => (frozen ? d.runId === run!.id : !d.runId || d.runId === run?.id)).map((d) => d.date);
+  // What it pays: whole days, or some people's days (Dec 16 2026). `only` (date|payee) narrows it to the people the
+  // owner picked in Payroll by driver, while it is being approved.
+  let units = approved.filter((d) => (frozen ? d.runId === run!.id : !d.runId || d.runId === run?.id));
+  if (only && !frozen) units = units.filter((u) => u.payeeId && only.has(`${u.date}|${u.payeeId}`));
+  const days = [...new Set(units.map((u) => u.date))].sort();
   const inRange = (d: string) => d >= period.startDate && d <= period.endDate;
   const approvedInRange = new Set(approved.filter((d) => inRange(d.date)).map((d) => d.date));
   const range: string[] = [];
   for (let d = period.startDate; d <= period.endDate; d = addDays(d, 1)) range.push(d);
   // What the owner should know: days of the dates left out, and approved days from before still unpaid.
   const notApproved = range.filter((d) => !approvedInRange.has(d));
-  const paidElsewhere = approved.filter((d) => inRange(d.date) && d.runId && d.runId !== run?.id).map((d) => d.date);
-  const earlierRows = period.includesEarlier || frozen ? [] : (await approvedIn(tx, op.id, null, addDays(period.startDate, -1))).filter((d) => !d.runId);
+  const paidElsewhere = [...new Set(approved.filter((d) => inRange(d.date) && d.runId && d.runId !== run?.id).map((d) => d.date))];
+  const earlierRows = period.includesEarlier || frozen ? [] : [...new Set((await approvalRows(tx, op.id, null, addDays(period.startDate, -1))).filter((d) => !d.runId).map((d) => d.date))];
 
   const dates = new Set(days);
-  const { items, snapshots } = days.length ? await workItems(tx, op, days[0]!, days.at(-1)!, { dates }) : { items: [], snapshots: [] };
+  const found = days.length ? await workItems(tx, op, days[0]!, days.at(-1)!, { dates }) : { items: [], snapshots: [] };
+  // Only the work of the people (or whole days) it pays.
+  const covers = approvalLookup(units);
+  const payeeOfKey = await payeeIdsByKey(tx);
+  const items = found.items.filter((i) => !!covers(i.date, payeeOfKey.get(payeeKey(i))));
+  const kept = new Set(items.map((i) => i.executionId));
+  const snapshots = found.snapshots.filter((x) => kept.has(x.record.executionId));
+  const wholeDays = [...new Set(units.filter((u) => !u.payeeId).map((u) => u.date))];
 
   // Late corrections and loan repayments: those on this payment, and while it's open the corrections waiting.
   const refs = await payeeRefs(tx);
@@ -167,9 +172,9 @@ async function computePayment(tx: Tx, op: Operation, period: Period, run: Run | 
     items.push({ ...payee, date: period.startDate, packages: 0, stops: 0, bonusCents: 0, payCents: Number(a.amountCents), revenueCents: 0, missingRate: false, correction: true });
   }
 
-  // Other revenue (STEM) of the days paid: profit only.
-  const [other] = days.length ? await tx.select({ total: sql<string>`coalesce(sum(${otherRevenues.amountCents}), 0)` }).from(otherRevenues)
-    .where(and(eq(otherRevenues.operationId, op.id), inArray(otherRevenues.date, days))) : [];
+  // Other revenue (STEM) of the whole days paid: profit only.
+  const [other] = wholeDays.length ? await tx.select({ total: sql<string>`coalesce(sum(${otherRevenues.amountCents}), 0)` }).from(otherRevenues)
+    .where(and(eq(otherRevenues.operationId, op.id), inArray(otherRevenues.date, wholeDays))) : [];
   // An approved day had no open difference; one opened since (a report loaded again) holds the payment.
   const [open] = op.blocksPayrollOnExceptions && days.length ? await tx.select({ n: sql<number>`count(*)::int` }).from(exceptions)
     .where(and(eq(exceptions.operationId, op.id), eq(exceptions.status, 'open'), inArray(exceptions.date, days))) : [];
@@ -182,9 +187,9 @@ async function computePayment(tx: Tx, op: Operation, period: Period, run: Run | 
     return snapshots;
   };
   return {
-    days, items, snapshots: snapshotsFn, waiting, ...result,
+    days, units, items, snapshots: snapshotsFn, waiting, ...result,
     notApproved, paidElsewhere,
-    earlier: earlierRows.length ? { count: earlierRows.length, first: earlierRows[0]!.date, last: earlierRows.at(-1)!.date } : null,
+    earlier: earlierRows.length ? { count: earlierRows.length, first: earlierRows[0]!, last: earlierRows.at(-1)! } : null,
   };
 }
 
@@ -282,9 +287,9 @@ export async function loadRun(tx: Tx, actor: Actor, runId: string, now = new Dat
 
 /** Approved days not paid yet, per operation (what a new payment would pay). */
 async function unpaidDays(tx: Tx, operationId: string) {
-  const rows = await tx.select({ date: approvedDays.date }).from(approvedDays)
-    .where(and(eq(approvedDays.operationId, operationId), isNull(approvedDays.payrollRunId))).orderBy(approvedDays.date);
-  return rows.length ? { count: rows.length, first: rows[0]!.date, last: rows.at(-1)!.date } : null;
+  const rows = [...new Set((await tx.select({ date: approvedDays.date }).from(approvedDays)
+    .where(and(eq(approvedDays.operationId, operationId), isNull(approvedDays.payrollRunId))).orderBy(approvedDays.date)).map((r) => r.date))];
+  return rows.length ? { count: rows.length, first: rows[0]!, last: rows.at(-1)! } : null;
 }
 
 /**
@@ -349,11 +354,11 @@ export async function setIncludesEarlier(tx: Tx, actor: Actor, runId: string, in
  * Rule 3 + §6.8: approve with the exact amount the owner saw. Snapshots rates on the work records, marks
  * each day paid by this payment (a day already paid can't be taken) and takes the late corrections waiting.
  */
-export async function approveRun(tx: Tx, actor: Actor, runId: string, expectedPayCents: number, now = new Date()) {
+export async function approveRun(tx: Tx, actor: Actor, runId: string, expectedPayCents: number, now = new Date(), only?: Set<string>) {
   assertCan(actor, 'payroll.approve');
   const { op, period, run: stored, payment } = await resolve(tx, runId);
   if (!payment || frozenStatus(stored)) throw new RuleError('already_approved');
-  const live = await computePayment(tx, op, period, stored);
+  const live = await computePayment(tx, op, period, stored, only);
   if (!live.ready) throw new RuleError('run_not_ready');
   if (live.totals.payCents !== expectedPayCents) throw new RuleError('total_changed');
 
@@ -382,10 +387,11 @@ export async function approveRun(tx: Tx, actor: Actor, runId: string, expectedPa
   }
 
   // The days: each one is paid by this payment only.
-  if (live.days.length) {
-    const before = await tx.select().from(approvedDays).where(and(eq(approvedDays.operationId, op.id), inArray(approvedDays.date, live.days)));
-    if (before.some((d) => d.payrollRunId && d.payrollRunId !== run!.id) || before.length !== live.days.length) throw new RuleError('dates_already_paid');
-    const after = await tx.update(approvedDays).set({ payrollRunId: run!.id }).where(and(eq(approvedDays.operationId, op.id), inArray(approvedDays.date, live.days))).returning();
+  if (live.units.length) {
+    const ids = live.units.map((u) => u.id);
+    const before = await tx.select().from(approvedDays).where(inArray(approvedDays.id, ids));
+    if (before.some((d) => d.payrollRunId && d.payrollRunId !== run!.id) || before.length !== ids.length) throw new RuleError('dates_already_paid');
+    const after = await tx.update(approvedDays).set({ payrollRunId: run!.id }).where(inArray(approvedDays.id, ids)).returning();
     for (const a of after) log('approved_days', a.id, 'update', before.find((b) => b.id === a.id), a);
   }
   // Late corrections waiting are paid here.
@@ -412,6 +418,12 @@ export async function approveRun(tx: Tx, actor: Actor, runId: string, expectedPa
   await audit(tx, trail);
   await audit(tx, { table: 'payroll_runs', recordId: run!.id, action: 'approve', before: stored ?? null, after: run, userId: actor.userId, source: actor.source });
   return run!;
+}
+
+/** What a payment being prepared pays now, optionally only the people's days picked (date|payee). */
+export async function livePayCents(tx: Tx, runId: string, only?: Set<string>) {
+  const { op, period, run } = await resolve(tx, runId);
+  return (await computePayment(tx, op, period, run, only)).totals.payCents;
 }
 
 /**
@@ -496,14 +508,16 @@ export type { Blocker };
 export async function rangePay(tx: Tx, operationCode: string, from: string, to: string) {
   const op = await getOperation(tx, operationCode);
   const { items } = await workItems(tx, op, from, to);
-  const days = await tx.select({ date: approvedDays.date, status: payrollRuns.status }).from(approvedDays)
+  const days = await tx.select({ id: approvedDays.id, date: approvedDays.date, payeeId: approvedDays.payeeId, runId: approvedDays.payrollRunId }).from(approvedDays)
     .innerJoin(payrollRuns, eq(payrollRuns.id, approvedDays.payrollRunId))
-    .where(and(eq(approvedDays.operationId, op.id), gte(approvedDays.date, from), lte(approvedDays.date, to)));
-  const paid = new Set(days.filter((d) => d.status === 'paid').map((d) => d.date));
+    .where(and(eq(approvedDays.operationId, op.id), gte(approvedDays.date, from), lte(approvedDays.date, to), eq(payrollRuns.status, 'paid')));
+  const paidOf = approvalLookup(days);
+  const payeeOfKey = await payeeIdsByKey(tx);
+  const isPaid = (i: RunItem) => !!paidOf(i.date, payeeOfKey.get(payeeKey(i)));
   const sum = (xs: RunItem[], k: 'payCents' | 'revenueCents' | 'bonusCents') => xs.reduce((s, i) => s + i[k], 0);
   return {
     payCents: sum(items, 'payCents'), revenueCents: sum(items, 'revenueCents'), bonusCents: sum(items, 'bonusCents'),
-    paidCents: sum(items.filter((i) => paid.has(i.date)), 'payCents'),
+    paidCents: sum(items.filter(isPaid), 'payCents'),
     missingRates: items.filter((i) => i.missingRate).length,
     /** Route-days whose revenue isn't known (no reported amount and no client rate). */
     revenueUnknown: items.filter((i) => i.revenueUnknown).length,
@@ -523,10 +537,11 @@ export async function personPay(tx: Tx, actor: Actor, driverId: string, from: st
   for (const op of await listOperations(tx, { withClosed: true })) {
     const { items } = await workItems(tx, op, from, to, { driverId });
     if (!items.length) continue;
-    const approved = await tx.select({ date: approvedDays.date, runId: approvedDays.payrollRunId, status: payrollRuns.status, period: payPeriods })
+    const approved = await tx.select({ id: approvedDays.id, date: approvedDays.date, payeeId: approvedDays.payeeId, runId: approvedDays.payrollRunId, status: payrollRuns.status, period: payPeriods })
       .from(approvedDays).leftJoin(payrollRuns, eq(payrollRuns.id, approvedDays.payrollRunId)).leftJoin(payPeriods, eq(payPeriods.id, payrollRuns.payPeriodId))
-      .where(and(eq(approvedDays.operationId, op.id), gte(approvedDays.date, from), lte(approvedDays.date, to)));
-    const byDate = new Map(approved.map((a) => [a.date, a]));
+      .where(and(eq(approvedDays.operationId, op.id), gte(approvedDays.date, from), lte(approvedDays.date, to), or(isNull(approvedDays.payeeId), eq(approvedDays.payeeId, payeeId ?? '00000000-0000-0000-0000-000000000000'))));
+    // Their own approval of a day (only some people approved) comes before the whole day's.
+    const byDate = new Map([...approved].sort((x, y) => Number(!!x.payeeId) - Number(!!y.payeeId)).map((a) => [a.date, a]));
     const groups = new Map<string, { runId: string | null; status: string; start: string; end: string; items: RunItem[] }>();
     for (const i of items) {
       const a = byDate.get(i.date);

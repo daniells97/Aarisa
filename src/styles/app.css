@@ -962,3 +962,21 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .cc-chev { grid-area: chev; color: var(--ink-3); transition: transform .15s; }
 .cc-toggle[aria-expanded='true'] .cc-chev { transform: rotate(180deg); }
 .cc-body { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 14px; }
+
+/* Choosing what to pay (Dec 16 2026): a checkbox before each person and each of their days. */
+.pdt-person.picking { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: stretch; }
+.pdt-person.picking > .pick-box { align-self: center; justify-self: end; }
+.pdt-person.picking > .pdt-head { padding-left: 8px; }
+.pdt-person.picking > .pdt-body { grid-column: 1 / -1; }
+.pick-box { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; cursor: pointer; }
+.pick-box input { width: 20px; height: 20px; margin: 0; accent-color: var(--brand); cursor: pointer; }
+.pick-box.off, .pick-box.off input { cursor: not-allowed; opacity: .45; }
+.pdt-table .pick-col { width: 44px; padding: 0 0 0 8px; }
+.pa-pick-hint { margin: 0; padding: 12px 20px; background: var(--row-hover); font-size: 14px; }
+.pa-picked { padding-top: 4px; }
+.pa-why-pick { flex-basis: 100%; font-size: 14px; color: var(--ink-2); }
+@media (max-width: 640px) {
+  .pdt-person.picking { grid-template-columns: 44px minmax(0, 1fr); }
+  .pdt-person.picking > .pdt-head { padding-left: 4px; }
+  .pa-pick-hint { padding: 12px 16px; }
+}

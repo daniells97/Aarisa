@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useLocale, useT, type MessageKey } from '~/i18n';
 import type { getPayrollDetail } from '~/server/payroll-fns';
@@ -46,6 +46,79 @@ function useAct() {
 }
 
 /**
+ * Choosing what to pay (client request, Dec 16 2026; optional, the usual button still pays the whole dates): the
+ * owner ticks people or their days; each client's payment then pays only those. A unit is one person's work of
+ * one day for one client (their route and the extra jobs of that day).
+ */
+export type Unit = { key: string; client: string; date: string; payeeId: string; cents: number; state: Person['days'][number]['state']; missingRate: boolean };
+export const unitKey = (client: string, date: string, payeeId: string) => `${client}|${date}|${payeeId}`;
+
+export function unitsOf(p: Person): Unit[] {
+  if (!p.payeeId) return [];
+  const map = new Map<string, Unit>();
+  const add = (client: string, date: string, cents: number, state: Unit['state'], missingRate: boolean) => {
+    const key = unitKey(client, date, p.payeeId!);
+    const u = map.get(key) ?? { key, client, date, payeeId: p.payeeId!, cents: 0, state, missingRate: false };
+    u.cents += cents;
+    if (missingRate) u.missingRate = true;
+    if (state === 'paid') u.state = 'paid';
+    map.set(key, u);
+  };
+  for (const d of p.days) add(d.client, d.date, d.workCents + d.bonusCents, d.state, d.missingRate);
+  for (const x of p.extras) add(x.client, x.date, x.payCents, x.state, false);
+  return [...map.values()];
+}
+
+/** Why a unit can't be picked: paid, no rate, or its day can't be approved (report missing, open differences). */
+export function pickBlock(data: Detail, u: Unit): MessageKey | null {
+  if (u.state === 'paid') return 'pick.why.paid';
+  if (u.missingRate) return 'pick.why.rate';
+  const pay = data.payments.find((x) => x.operation === u.client);
+  if (pay?.open?.reopened && (pay.open.start !== data.from || pay.open.end !== data.to)) return 'pick.why.reopened';
+  if (pay && (pay.blockers.missingReport.includes(u.date) || pay.blockers.openDates.includes(u.date))) return 'pick.why.blocked';
+  return null;
+}
+
+type PickState = { on: boolean; keys: Set<string>; set: (keys: string[], value: boolean) => void; start: () => void; stop: () => void };
+const PickCtx = createContext<PickState>({ on: false, keys: new Set(), set: () => {}, start: () => {}, stop: () => {} });
+export const usePick = () => useContext(PickCtx);
+
+export function PickProvider({ data, children }: { data: Detail; children: React.ReactNode }) {
+  const [on, setOn] = useState(false);
+  const [keys, setKeys] = useState<Set<string>>(new Set());
+  // Dates or client changed, or something got paid: keep only what can still be picked.
+  useEffect(() => {
+    const ok = new Set(data.people.flatMap(unitsOf).filter((u) => !pickBlock(data, u)).map((u) => u.key));
+    setKeys((k) => new Set([...k].filter((x) => ok.has(x))));
+  }, [data]);
+  const value = useMemo<PickState>(() => ({
+    on, keys,
+    set: (list, v) => setKeys((k) => { const n = new Set(k); for (const x of list) (v ? n.add(x) : n.delete(x)); return n; }),
+    start: () => setOn(true),
+    stop: () => { setOn(false); setKeys(new Set()); },
+  }), [on, keys]);
+  return <PickCtx.Provider value={value}>{children}</PickCtx.Provider>;
+}
+
+/** A checkbox for some units: checked when all are picked, mixed when some; disabled with the reason when none can be. */
+export function PickBox({ data, units, label }: { data: Detail; units: Unit[]; label: string }) {
+  const t = useT();
+  const pick = usePick();
+  if (!pick.on || !units.length) return null;
+  const free = units.filter((u) => !pickBlock(data, u));
+  const n = free.filter((u) => pick.keys.has(u.key)).length;
+  const why = free.length ? null : pickBlock(data, units[0]!);
+  return (
+    <label className={free.length ? 'pick-box' : 'pick-box off'} title={why ? t(why) : undefined}>
+      <input type="checkbox" checked={!!free.length && n === free.length} disabled={!free.length}
+        ref={(el) => { if (el) el.indeterminate = n > 0 && n < free.length; }}
+        onChange={(e) => pick.set(free.map((u) => u.key), e.target.checked)} />
+      <span className="visually-hidden">{label}{why ? ` · ${t(why)}` : ''}</span>
+    </label>
+  );
+}
+
+/**
  * Each client's payment for the dates on screen (client request, Dec 9 2026): what is left to pay and one button
  * that approves the days and the payment; what stops it, with the way to fix it; the payments approved or paid,
  * with "Edit" (until it is marked paid) and "Mark as paid".
@@ -57,11 +130,23 @@ export function PaymentsPanel({ data }: { data: Detail }) {
   const [approving, setApproving] = useState<Payment | null>(null);
   const [editing, setEditing] = useState<Payment['done'][number] | null>(null);
   const [paying, setPaying] = useState<Payment['done'][number] | null>(null);
+  const [payingPicked, setPayingPicked] = useState<{ payment: Payment; picked: Picked } | null>(null);
+  const pick = usePick();
   const short = (d: string) => f.date(d, { day: 'numeric', month: 'short' });
   const range = (a: string, b: string) => (a === b ? short(a) : `${short(a)} – ${short(b)}`);
   if (!data.payments.length) return null;
+  const units = data.people.flatMap(unitsOf).filter((u) => pick.keys.has(u.key));
+  const pickedOf = (op: string): Picked => {
+    const mine = units.filter((u) => u.client === op);
+    return { items: mine.map((u) => ({ date: u.date, payeeId: u.payeeId })), cents: mine.reduce((s, u) => s + u.cents, 0),
+      days: new Set(mine.map((u) => u.date)).size, people: new Set(mine.map((u) => u.payeeId)).size };
+  };
+  const canPick = data.owner && data.payments.some((p) => p.unpaidDays > 0);
   return (
-    <Panel id="pay-dates" title={t('pa.title')}>
+    <Panel id="pay-dates" title={t('pa.title')} aside={canPick && (pick.on
+      ? <Button size="sm" onClick={pick.stop}>{t('pick.stop')}</Button>
+      : <Button size="sm" onClick={pick.start}>{t('pick.start')}</Button>)}>
+      {pick.on && <p className="pa-pick-hint">{t('pick.hint')}</p>}
       <ul className="pa-list">
         {data.payments.map((p) => {
           // A payment reopened for other dates: finish it first (approving here would move it).
@@ -85,12 +170,23 @@ export function PaymentsPanel({ data }: { data: Detail }) {
                     : t('pa.allPaid', { range: range(data.from, data.to) })}</span>
                   {p.open?.reopened && p.open.start === data.from && p.open.end === data.to && <span className="sub">{t('pa.reopenedNote', { range: range(p.open.start, p.open.end) })}</span>}
                 </div>
-                {p.unpaidDays > 0 && <span className="pa-amount num">{f.money(p.unpaidCents)}</span>}
-                {p.unpaidDays > 0 && data.owner && !why && <Button variant="primary" onClick={() => setApproving(p)}>{t('pa.approve')}</Button>}
+                {p.unpaidDays > 0 && !pick.on && <span className="pa-amount num">{f.money(p.unpaidCents)}</span>}
+                {p.unpaidDays > 0 && data.owner && !why && !pick.on && <Button variant="primary" onClick={() => setApproving(p)}>{t('pa.approve')}</Button>}
               </div>
+              {pick.on && p.unpaidDays > 0 && (() => {
+                const pk = pickedOf(p.operation);
+                return (
+                  <div className="pa-row pa-picked">
+                    <span className="pa-what"><span className="sub">{pk.items.length ? t('pick.line', { days: f.number(pk.items.length), people: f.number(pk.people) }) : t('pick.none')}</span></span>
+                    {pk.items.length > 0 && <span className="pa-amount num">{f.money(pk.cents)}</span>}
+                    <Button variant="primary" disabled={!pk.items.length || !!otherOpen} onClick={() => setPayingPicked({ payment: p, picked: pk })}>{t('pick.pay')}</Button>
+                  </div>
+                );
+              })()}
               {p.unpaidDays > 0 && why && (
                 <div className="pa-why"><WarningDiamond size={16} /><span>{why.text}</span>{why.link}
-                  {'rates' in why && <MissingRates data={data} operation={p.operation} />}</div>
+                  {'rates' in why && <MissingRates data={data} operation={p.operation} />}
+                  {data.owner && !otherOpen && !pick.on && <span className="pa-why-pick">{t('pick.blockedHint')}</span>}</div>
               )}
               {p.done.map((d) => (
                 <div key={d.runId} className="pa-done">
@@ -113,19 +209,26 @@ export function PaymentsPanel({ data }: { data: Detail }) {
         })}
       </ul>
       {approving && <ApproveDialog data={data} payment={approving} onClose={() => setApproving(null)} />}
+      {payingPicked && <ApproveDialog data={data} payment={payingPicked.payment} picked={payingPicked.picked} onClose={() => setPayingPicked(null)} />}
       {editing && <EditDialog run={editing} onClose={() => setEditing(null)} />}
       {paying && <PaidDialog run={paying} onClose={() => setPaying(null)} />}
     </Panel>
   );
 }
 
-function ApproveDialog({ data, payment, onClose }: { data: Detail; payment: Payment; onClose: () => void }) {
+type Picked = { items: { date: string; payeeId: string }[]; cents: number; days: number; people: number };
+
+function ApproveDialog({ data, payment, picked, onClose }: { data: Detail; payment: Payment; picked?: Picked; onClose: () => void }) {
   const t = useT();
   const f = useFormat();
   const clientName = useClientName();
   const { act, busy, error } = useAct();
+  const pick = usePick();
+  const earned = picked ? picked.cents : payment.unpaidCents;
+  const pickedPeople = picked ? new Set(picked.items.map((i) => i.payeeId)) : null;
   // People of this client who owe: the owner chooses what to take back in this payment (nothing by default).
-  const owing = data.people.filter((p) => p.clients.includes(payment.operation) && p.loans && p.loans.items.some((l) => l.balanceCents > 0));
+  const owing = data.people.filter((p) => p.clients.includes(payment.operation) && p.loans && p.loans.items.some((l) => l.balanceCents > 0)
+    && (!pickedPeople || (p.payeeId && pickedPeople.has(p.payeeId))));
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(
     owing.flatMap((p) => p.loans!.items.filter((l) => l.balanceCents > 0).map((l) => [l.id, data.deductedOnOpen[l.id] ? centsToInput(data.deductedOnOpen[l.id]) : '']))));
   const parsed = Object.entries(amounts).map(([loanId, v]) => ({ loanId, cents: v.trim() ? parseAmount(v) : 0 }));
@@ -135,25 +238,28 @@ function ApproveDialog({ data, payment, onClose }: { data: Detail; payment: Paym
   const short = (d: string) => f.date(d, { day: 'numeric', month: 'short', year: 'numeric' });
   const approve = async () => {
     const ok = await act(() => approvePayment({ data: {
-      operation: payment.operation, from: data.from, to: data.to, expectedCents: payment.unpaidCents,
+      operation: payment.operation, from: data.from, to: data.to, expectedCents: earned,
       deductions: parsed.filter((x) => (x.cents ?? 0) > 0).map((x) => ({ loanId: x.loanId, amountCents: x.cents! })),
+      ...(picked ? { items: picked.items } : {}),
     } }), t('pa.approvedToast', { client: clientName(payment.operation) }));
-    if (ok) onClose();
+    if (ok) { if (picked) pick.stop(); onClose(); }
   };
   return (
     <Dialog open onClose={onClose} title={t('pa.approveTitle', { client: clientName(payment.operation) })}
       footer={<>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={busy || bad} onClick={() => void approve()}>{t('pa.approveDo', { amount: f.money(payment.unpaidCents - deducted) })}</Button>
+        <Button variant="primary" disabled={busy || bad} onClick={() => void approve()}>{t('pa.approveDo', { amount: f.money(earned - deducted) })}</Button>
       </>}>
       <div className="stack" style={{ gap: 14 }}>
-        <p style={{ margin: 0 }}>{t('pa.approveBody', { start: short(data.from), end: short(data.to), days: f.number(payment.unpaidDays), people: f.number(payment.people) })}</p>
+        <p style={{ margin: 0 }}>{picked
+          ? t('pick.body', { days: f.number(picked.items.length), people: f.number(picked.people) })
+          : t('pa.approveBody', { start: short(data.from), end: short(data.to), days: f.number(payment.unpaidDays), people: f.number(payment.people) })}</p>
         <dl className="pa-sum">
-          <div><dt>{t('pa.earned')}</dt><dd className="num">{f.money(payment.unpaidCents)}</dd></div>
+          <div><dt>{t('pa.earned')}</dt><dd className="num">{f.money(earned)}</dd></div>
           <div><dt>{t('pa.loansBack')}</dt><dd className="num">{deducted ? f.money(-deducted) : f.money(0)}</dd></div>
-          <div className="strong"><dt>{t('pa.toPay')}</dt><dd className="num">{f.money(payment.unpaidCents - deducted)}</dd></div>
+          <div className="strong"><dt>{t('pa.toPay')}</dt><dd className="num">{f.money(earned - deducted)}</dd></div>
         </dl>
-        {payment.noCode.length > 0 && (
+        {!picked && payment.noCode.length > 0 && (
           <p className="notice" role="note" style={{ margin: 0 }}><WarningDiamond size={18} />
             <span>{t(payment.noCode.length === 1 ? 'ad.noCodeBodyOne' : 'ad.noCodeBody', { count: payment.noCode.length })} {payment.noCode.map((p) => p.name).join(', ')}</span></p>
         )}

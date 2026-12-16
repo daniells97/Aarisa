@@ -2,7 +2,8 @@ import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { approvedDays, extraJobView, payPeriods, payrollRuns, routes, serviceTiers, serviceTypes, users } from '~/db/schema';
 import { can } from '~/domain/permissions';
-import { dayApprovalState } from './approvals';
+import { approvalLookup, dayApprovalState } from './approvals';
+import { payeeIdsByKey } from './executions';
 import { payeeKey } from '~/domain/payroll';
 import { assertCan, type Actor } from './actor';
 import { loansOf } from './driver-ledger';
@@ -26,6 +27,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   const showMoney = can(actor.role, 'money.view');
   const ops = (await listOperations(tx, { withClosed: true })).filter((o) => !input.operation || o.code === input.operation);
   const names = await payeeNameMaps(tx);
+  const payeeOfKey = await payeeIdsByKey(tx);
 
   type Person = {
     key: string; driverId: string | null; contractorId: string | null; name: string; contractor: boolean;
@@ -46,10 +48,18 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   for (const op of ops) {
     const { items } = await workItems(tx, op, input.from, input.to);
     if (!items.length) continue;
-    const approved = await tx.select({ date: approvedDays.date, runStatus: payrollRuns.status, kind: payPeriods.kind })
-      .from(approvedDays).leftJoin(payrollRuns, eq(payrollRuns.id, approvedDays.payrollRunId)).leftJoin(payPeriods, eq(payPeriods.id, payrollRuns.payPeriodId))
+    const approved = await tx.select({ id: approvedDays.id, date: approvedDays.date, payeeId: approvedDays.payeeId, runId: approvedDays.payrollRunId, runStatus: payrollRuns.status })
+      .from(approvedDays).leftJoin(payrollRuns, eq(payrollRuns.id, approvedDays.payrollRunId))
       .where(and(eq(approvedDays.operationId, op.id), gte(approvedDays.date, input.from), lte(approvedDays.date, input.to)));
-    const stateOf = new Map<string, DayState>(approved.map((a) => [a.date, a.runStatus === 'approved' || a.runStatus === 'paid' ? 'paid' : 'approved']));
+    // A person's day: their own approval (only some people approved that day, Dec 16 2026) or the whole day's.
+    const approvalOf = approvalLookup(approved);
+    const statusOf = new Map(approved.map((a) => [a.id, a.runStatus]));
+    const stateFor = (date: string, key: string): DayState => {
+      const a = approvalOf(date, payeeOfKey.get(key));
+      if (!a) return 'not_approved';
+      const st = statusOf.get(a.id);
+      return st === 'approved' || st === 'paid' ? 'paid' : 'approved';
+    };
     const routeIds = [...new Set(items.map((i) => i.routeId).filter((x): x is string => !!x))];
     const codes = new Map(routeIds.length ? (await tx.select({ id: routes.id, code: routes.code }).from(routes).where(inArray(routes.id, routeIds))).map((r) => [r.id, r.code]) : []);
     const jobIds = [...new Set(items.map((i) => i.extraJobId).filter((x): x is string => !!x))];
@@ -70,7 +80,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       const m = moneyOf.get(op.code) ?? moneyOf.set(op.code, { revenueCents: 0, payCents: 0, unknown: false }).get(op.code)!;
       m.revenueCents += i.revenueCents; m.payCents += i.payCents;
       if (i.revenueUnknown) m.unknown = true;
-      const state = stateOf.get(i.date) ?? 'not_approved';
+      const state = stateFor(i.date, key);
       const pc = perClient.get(op.code) ?? perClient.set(op.code, { unpaidCents: 0, unpaidDays: new Set(), missingRate: 0, people: new Set() }).get(op.code)!;
       pc.people.add(key);
       if (state !== 'paid') { pc.unpaidCents += i.payCents; pc.unpaidDays.add(i.date); if (i.missingRate) pc.missingRate++; }
@@ -120,7 +130,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     const loan = p.driverId ? loanOf.get(p.driverId) ?? null : null;
     const grossCents = sum(all, (x) => x.cents);
     return {
-      key: p.key, driverId: p.driverId, contractorId: p.contractorId, name: p.name, contractor: p.contractor,
+      key: p.key, payeeId: payeeOfKey.get(p.key) ?? null, driverId: p.driverId, contractorId: p.contractorId, name: p.name, contractor: p.contractor,
       clients: [...p.clients].sort(),
       routes: [...p.routes.values()].sort((a, b) => a.client.localeCompare(b.client) || a.code.localeCompare(b.code)),
       days, extras,
@@ -162,7 +172,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     payments.push({
       operation: op.code, name: op.name,
       unpaidCents: pc?.unpaidCents ?? 0, unpaidDays: pc?.unpaidDays.size ?? 0, people: pc?.people.size ?? 0, missingRate: pc?.missingRate ?? 0,
-      blockers: approval?.blockers ?? { openExceptions: 0, missingReport: [] as string[] },
+      blockers: approval?.blockers ?? { openExceptions: 0, openDates: [] as string[], missingReport: [] as string[] },
       noCode: approval?.noCode ?? [],
       open: open ? { runId: `${op.code}-x${open.period.id}`, start: open.period.startDate, end: open.period.endDate, reopened: !!open.run } : null,
       done: done.map((r) => ({

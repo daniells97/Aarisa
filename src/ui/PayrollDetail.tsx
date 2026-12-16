@@ -11,7 +11,7 @@ import { WarningDiamond } from './WarningDiamond';
 import { serviceLabel } from './service-label';
 import { useFormat } from './format';
 import { useClientName } from './ClientNames';
-import { MissingRates, PaymentsPanel, PersonActions } from './PayrollActions';
+import { MissingRates, PaymentsPanel, PersonActions, PickBox, PickProvider, unitKey, unitsOf, usePick } from './PayrollActions';
 
 type Detail = Awaited<ReturnType<typeof getPayrollDetail>>;
 type Person = Detail['people'][number];
@@ -59,6 +59,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
     : `${f.date(data.from, { day: 'numeric', month: 'short' })} – ${f.date(data.to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
   return (
+    <PickProvider data={data}>
     <div className="pdt-layout">
       {/* On a phone the filters stay in sight, compact (client request, Dec 9 2026: folded, they weren't seen). */}
       <aside className="pdt-side" aria-label={t('pdt.filters')}>
@@ -128,6 +129,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
         </Panel>
       </div>
     </div>
+    </PickProvider>
   );
 }
 
@@ -268,8 +270,12 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
   const st: State = p.state;
   const day = (d: string) => f.date(d, { weekday: 'short', day: 'numeric', month: 'short' });
   const id = `pdt-${p.key.replace(/[^a-z0-9]/gi, '')}`;
+  const pick = usePick();
+  const units = unitsOf(p);
+  const unitOf = (client: string, date: string) => (p.payeeId ? units.filter((u) => u.key === unitKey(client, date, p.payeeId!)) : []);
   return (
-    <li className={open ? 'pdt-person open' : 'pdt-person'}>
+    <li className={['pdt-person', open ? 'open' : '', pick.on ? 'picking' : ''].filter(Boolean).join(' ')}>
+      <PickBox data={data} units={units} label={t('pick.person', { name: p.name })} />
       <button type="button" className="pdt-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
         <span className="pdt-name">
           <strong>{p.name}</strong>
@@ -325,9 +331,9 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
             <section>
               <h3 className="pdt-h">{t('pdt.days')}</h3>
               <div className="table-wrap desktop-only"><table className="pdt-table">
-                <thead><tr><th scope="col">{t('pdt.c.date')}</th>{many && <th scope="col">{t('pdt.c.client')}</th>}<th scope="col">{t('pdt.c.route')}</th><th scope="col" className="r">{t('pdt.c.units')}</th><th scope="col" className="r">{t('pdt.c.pay')}</th><th scope="col" className="r">{t('pdt.c.bonus')}</th><th scope="col">{t('pdt.c.state')}</th></tr></thead>
+                <thead><tr>{pick.on && <th scope="col" className="pick-col"><span className="visually-hidden">{t('pdt.c.pick')}</span></th>}<th scope="col">{t('pdt.c.date')}</th>{many && <th scope="col">{t('pdt.c.client')}</th>}<th scope="col">{t('pdt.c.route')}</th><th scope="col" className="r">{t('pdt.c.units')}</th><th scope="col" className="r">{t('pdt.c.pay')}</th><th scope="col" className="r">{t('pdt.c.bonus')}</th><th scope="col">{t('pdt.c.state')}</th></tr></thead>
                 <tbody>{p.days.map((d, i) => (
-                  <tr key={i}><td>{day(d.date)}</td>{many && <td>{clientName(d.client)}</td>}<td>{d.route ?? '–'}</td>
+                  <tr key={i}>{pick.on && <td className="pick-col"><PickBox data={data} units={unitOf(d.client, d.date)} label={t('pick.day', { day: day(d.date) })} /></td>}<td>{day(d.date)}</td>{many && <td>{clientName(d.client)}</td>}<td>{d.route ?? '–'}</td>
                     <td className="r num">{f.number(d.units)}</td>
                     <td className="r num">{d.missingRate ? <span className="row" style={{ gap: 4, justifyContent: 'flex-end' }}><WarningDiamond size={14} />{f.money(d.workCents)}</span> : f.money(d.workCents)}</td>
                     <td className="r num">{d.bonusCents ? f.money(d.bonusCents) : '–'}</td>
@@ -336,7 +342,7 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
               </table></div>
               <ul className="pdt-cards phone-only">{p.days.map((d, i) => (
                 <li key={i}>
-                  <span className="pdt-card-main"><span><strong>{day(d.date)}</strong>
+                  <span className="pdt-card-main"><PickBox data={data} units={unitOf(d.client, d.date)} label={t('pick.day', { day: day(d.date) })} /><span><strong>{day(d.date)}</strong>
                     <span className="sub">{[many ? clientName(d.client) : null, d.route, t('pdt.unitsN', { n: f.number(d.units) })].filter(Boolean).join(' · ')}</span></span></span>
                   <span className="pdt-card-end">
                     <strong className="num">{d.missingRate && <WarningDiamond size={14} />}{f.money(d.workCents + d.bonusCents)}</strong>
@@ -352,9 +358,9 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
             <h3 className="pdt-h">{t('pdt.extras')}</h3>
             {p.extras.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t('pdt.noExtras')}</p> : (<>
               <div className="table-wrap desktop-only"><table className="pdt-table">
-                <thead><tr><th scope="col">{t('pdt.c.date')}</th>{many && <th scope="col">{t('pdt.c.client')}</th>}<th scope="col">{t('pdt.c.job')}</th><th scope="col" className="r">{t('pdt.c.pay')}</th><th scope="col">{t('pdt.c.state')}</th></tr></thead>
+                <thead><tr>{pick.on && <th scope="col" className="pick-col"><span className="visually-hidden">{t('pdt.c.pick')}</span></th>}<th scope="col">{t('pdt.c.date')}</th>{many && <th scope="col">{t('pdt.c.client')}</th>}<th scope="col">{t('pdt.c.job')}</th><th scope="col" className="r">{t('pdt.c.pay')}</th><th scope="col">{t('pdt.c.state')}</th></tr></thead>
                 <tbody>{p.extras.map((x, i) => (
-                  <tr key={i}><td>{day(x.date)}</td>{many && <td>{clientName(x.client)}</td>}
+                  <tr key={i}>{pick.on && <td className="pick-col"><PickBox data={data} units={unitOf(x.client, x.date)} label={t('pick.day', { day: day(x.date) })} /></td>}<td>{day(x.date)}</td>{many && <td>{clientName(x.client)}</td>}
                     <td>{serviceLabel({ name: x.service, nameEs: x.serviceEs }, locale)}{x.order && <span className="muted"> · #{x.order}</span>}{x.note && <span className="sub">{x.note}</span>}</td>
                     <td className="r num">{f.money(x.payCents)}</td>
                     <td><Pill tone={STATE_TONE[x.state]}>{t(STATE_KEY[x.state])}</Pill></td></tr>
@@ -362,7 +368,7 @@ function PersonRow({ p, data, many }: { p: Person; data: Detail; many: boolean }
               </table></div>
               <ul className="pdt-cards phone-only">{p.extras.map((x, i) => (
                 <li key={i}>
-                  <span className="pdt-card-main"><span><strong>{serviceLabel({ name: x.service, nameEs: x.serviceEs }, locale)}</strong>
+                  <span className="pdt-card-main"><PickBox data={data} units={unitOf(x.client, x.date)} label={t('pick.day', { day: day(x.date) })} /><span><strong>{serviceLabel({ name: x.service, nameEs: x.serviceEs }, locale)}</strong>
                     <span className="sub">{[day(x.date), many ? clientName(x.client) : null, x.order ? `#${x.order}` : null, x.note].filter(Boolean).join(' · ')}</span></span></span>
                   <span className="pdt-card-end"><strong className="num">{f.money(x.payCents)}</strong><span className={`pdt-dot st-${x.state}`}>{t(STATE_KEY[x.state])}</span></span>
                 </li>

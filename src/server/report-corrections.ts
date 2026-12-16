@@ -42,8 +42,8 @@ const reportRows = (tx: Tx, executionId: string) =>
   tx.select().from(workRecords).where(and(eq(workRecords.executionId, executionId), eq(workRecords.source, 'client_report'), isNull(workRecords.extraJobId)));
 
 async function dayLock(tx: Tx, operationId: string, date: string): Promise<'paid' | 'approved' | null> {
-  const [row] = await tx.select({ runId: approvedDays.payrollRunId }).from(approvedDays).where(and(eq(approvedDays.operationId, operationId), eq(approvedDays.date, date))).limit(1);
-  return row ? (row.runId ? 'paid' : 'approved') : null;
+  const rows = await tx.select({ runId: approvedDays.payrollRunId }).from(approvedDays).where(and(eq(approvedDays.operationId, operationId), eq(approvedDays.date, date)));
+  return rows.some((r) => r.runId) ? 'paid' : rows.length ? 'approved' : null;
 }
 
 async function userNames(tx: Tx, ids: (string | null)[]) {

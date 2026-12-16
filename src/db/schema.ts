@@ -679,7 +679,14 @@ export const approvedDays = core.table('approved_days', {
   approvedAt: timestamp('approved_at', { withTimezone: true }).notNull().defaultNow(),
   // The approved payment that paid this day; null while it isn't paid. A day is paid once.
   payrollRunId: uuid('payroll_run_id').references((): AnyPgColumn => payrollRuns.id),
-}, (t) => [uniqueIndex('approved_day_op_date').on(t.operationId, t.date), index('approved_days_run').on(t.payrollRunId)]);
+  // Dec 16 2026: null = the whole day; a payee = only that person's work that day (some people paid, not all).
+  // A day has one whole-day row or rows per person, never both.
+  payeeId: uuid('payee_id').references(() => payees.id),
+}, (t) => [
+  uniqueIndex('approved_day_op_date').on(t.operationId, t.date).where(sql`payee_id IS NULL`),
+  uniqueIndex('approved_day_op_date_payee').on(t.operationId, t.date, t.payeeId).where(sql`payee_id IS NOT NULL`),
+  index('approved_days_run').on(t.payrollRunId),
+]);
 
 export const payrollRuns = core.table('payroll_runs', {
   id: id('payroll_run_id'),
