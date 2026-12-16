@@ -63,8 +63,8 @@ export type Blocker =
 export interface RunInput {
   items: RunItem[];
   otherRevenueCents: Cents;
-  expectedWeeks: string[]; // Mondays of the period
-  coveredWeeks: string[]; // Mondays that have a report
+  expectedWeeks: string[]; // week starts (Sundays) of the period
+  coveredWeeks: string[]; // week starts that have a report
   openExceptions: number;
   previousPayees: string[] | null; // payee keys of the last approved run; null when there is none
 }

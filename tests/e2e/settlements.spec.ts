@@ -5,9 +5,9 @@ test.describe('settlements', () => {
 
   test('finance sees paid and late Hovership weeks and the recovery-route claim', async ({ page }) => {
     await signInAs(page, 'finance', '/settlements?client=hovership');
-    const paid = page.getByRole('row').filter({ hasText: 'Week ending Jun 7' });
+    const paid = page.getByRole('row').filter({ hasText: 'Week ending Jun 6' });
     await expect(paid).toContainText('Paid');
-    const jun21 = page.getByRole('row').filter({ hasText: 'Week ending Jun 21' });
+    const jun21 = page.getByRole('row').filter({ hasText: 'Week ending Jun 20' });
     await expect(jun21).toContainText('$8,567.00');
     await expect(jun21).toContainText('days late');
     await page.goto('/settlements?client=tforce');

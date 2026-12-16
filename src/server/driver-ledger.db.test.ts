@@ -26,7 +26,7 @@ describe('notes and loans on a driver', () => {
       const d = (await driverNamed(tx, 'Karandeep Kaur'))!;
       await expect(addLoan(tx, actorAs('dispatcher'), { driverId: d.id, kind: 'loan', amountCents: 300_00, givenOn: '2026-06-10', note: null })).rejects.toBeInstanceOf(ForbiddenError);
       const loan = await addLoan(tx, owner, { driverId: d.id, kind: 'loan', amountCents: 300_00, givenOn: '2026-06-10', note: 'car repair' });
-      const { runId } = await createPayment(tx, owner, { operation: 'tforce', from: '2026-06-15', to: '2026-06-21', includesEarlier: false });
+      const { runId } = await createPayment(tx, owner, { operation: 'tforce', from: '2026-06-14', to: '2026-06-20', includesEarlier: false });
       const pay = async () => (await loadRun(tx, owner, runId)).lines.find((l) => l.name === 'Karandeep Kaur')?.payCents ?? 0;
       const before = await pay();
 
@@ -45,7 +45,7 @@ describe('notes and loans on a driver', () => {
     withRollback(async (tx) => {
       const d = (await driverNamed(tx, 'Karandeep Kaur'))!;
       const loan = await addLoan(tx, owner, { driverId: d.id, kind: 'advance', amountCents: 50_00, givenOn: '2026-06-10', note: null });
-      const { runId } = await createPayment(tx, owner, { operation: 'tforce', from: '2026-06-29', to: '2026-07-05', includesEarlier: false });
+      const { runId } = await createPayment(tx, owner, { operation: 'tforce', from: '2026-06-28', to: '2026-07-04', includesEarlier: false });
       const [period] = await tx.select().from(payPeriods).where(eq(payPeriods.id, runId.split('-x')[1]!));
       await tx.insert(payrollRuns).values({ payPeriodId: period!.id, status: 'approved', approvedAt: new Date() });
       await expect(deductLoan(tx, owner, { loanId: loan.id, runId, amountCents: 10_00 })).rejects.toMatchObject({ code: 'period_locked' });
@@ -60,7 +60,7 @@ describe('notes and loans on a driver', () => {
       const row = await addLoan(tx, allowed, loan);
       expect((await loadDriverFile(tx, allowed, d.id, todayLA())).canLend).toBe(true);
       await expect(addLoan(tx, { ...actorAs('viewer'), canRecordLoans: true }, loan)).rejects.toBeInstanceOf(ForbiddenError);
-      const { runId } = await createPayment(tx, owner, { operation: 'hovership', from: '2026-06-15', to: '2026-06-21', includesEarlier: false });
+      const { runId } = await createPayment(tx, owner, { operation: 'hovership', from: '2026-06-14', to: '2026-06-20', includesEarlier: false });
       await expect(deductLoan(tx, allowed, { loanId: row.id, runId, amountCents: 1000 })).rejects.toBeInstanceOf(ForbiddenError);
     }));
 });

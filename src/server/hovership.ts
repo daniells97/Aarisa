@@ -89,7 +89,7 @@ export async function hovershipRange(tx: Tx, from: string, to: string, operation
   return hovershipSummary(days, stemCents, rate);
 }
 
-/** Everything the Hovership weekly screen needs for the week starting Monday `start`. */
+/** Everything the Hovership weekly screen needs for the week starting Sunday `start`. */
 export async function loadHovershipWeek(tx: Tx, actor: Actor, start: string, operation?: string) {
   assertCan(actor, 'payroll.view');
   const showMoney = can(actor.role, 'money.view');

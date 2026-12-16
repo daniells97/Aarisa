@@ -6,7 +6,7 @@ test.describe('T-Force payroll', () => {
   test.skip(({ isMobile }) => isMobile, 'desktop screen');
 
   test('the payment waits for the differences and the e-commerce rate, and pays Puma as one party', async ({ page }) => {
-    await signInAs(page, 'owner', '/payroll?from=2026-06-15&to=2026-06-21&client=tforce');
+    await signInAs(page, 'owner', '/payroll?from=2026-06-14&to=2026-06-20&client=tforce');
     const payments = page.getByRole('region', { name: 'Payments for these dates' });
     await expect(payments).toContainText('There are 3 open differences on these dates.');
     await expect(payments.getByRole('button', { name: 'Approve payment' })).toHaveCount(0);

@@ -16,20 +16,20 @@ async function hovership(tx: Parameters<Parameters<typeof withRollback>[0]>[0]) 
 }
 
 describe('settlements (server)', () => {
-  it('each Hovership week becomes an expected invoice: Jun 15 to 21 is $8,567.00 (revenue plus STEM), due 21 days after', () =>
+  it('each Hovership week becomes an expected invoice: Jun 14 to 20 is $8,567.00 (revenue plus STEM), due 21 days after', () =>
     withRollback(async (tx) => {
       const s = await hovership(tx);
-      const wk = s.lines.find((l) => l.kind === 'invoice' && l.periodStart === '2026-06-15')!;
-      expect(wk).toMatchObject({ expectedCents: 7_792_00 + 775_00, expectedDate: '2026-07-12', status: 'open', receivedCents: 0 });
-      const first = s.lines.find((l) => l.periodStart === '2026-06-01')!;
-      expect(first).toMatchObject({ status: 'late', daysLate: 3 }); // due Jun 28
+      const wk = s.lines.find((l) => l.kind === 'invoice' && l.periodStart === '2026-06-14')!;
+      expect(wk).toMatchObject({ expectedCents: 7_792_00 + 775_00, expectedDate: '2026-07-11', status: 'open', receivedCents: 0 });
+      const first = s.lines.find((l) => l.periodStart === '2026-05-31')!;
+      expect(first).toMatchObject({ status: 'late', daysLate: 4 }); // due Jun 27
     }));
 
   it('a payment pays lines in full or leaves them short, and shows in the summary', () =>
     withRollback(async (tx) => {
       const s = await hovership(tx);
-      const a = s.lines.find((l) => l.periodStart === '2026-06-01')!;
-      const b = s.lines.find((l) => l.periodStart === '2026-06-08')!;
+      const a = s.lines.find((l) => l.periodStart === '2026-05-31')!;
+      const b = s.lines.find((l) => l.periodStart === '2026-06-07')!;
       await recordPayment(tx, finance, {
         operation: 'hovership', receivedOn: '2026-06-30', amountCents: a.expectedCents! + 1_000_00, method: 'ACH', reference: 'ACH 123', note: null,
         allocations: [{ lineId: a.id, amountCents: a.expectedCents! }, { lineId: b.id, amountCents: 1_000_00 }],

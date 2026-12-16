@@ -12,7 +12,7 @@ import { addDriverForRoute, setAssignment } from './daily';
 import { importTforce, loadTforceWeek, recheckForDate, resolveTforceException } from './tforce';
 
 // Uses the seeded routes and sample daily list for June 15 to 20 (pnpm db:seed).
-const WEEK = '2026-06-15';
+const WEEK = '2026-06-14';
 const owner = actorAs('owner');
 
 async function imported(tx: Parameters<Parameters<typeof withRollback>[0]>[0]) {
@@ -127,7 +127,7 @@ describe('T-Force weekly check (server)', () => {
       const week = await loadTforceWeek(tx, own, WEEK);
       const row = week.noCode.find((p) => p.name === 'Sin Codigo Uno')!;
       expect(row).toMatchObject({ date: '2026-06-16' });
-      const state = await dayApprovalState(tx, own, { operation: 'tforce', from: '2026-06-15', to: '2026-06-21' });
+      const state = await dayApprovalState(tx, own, { operation: 'tforce', from: '2026-06-14', to: '2026-06-20' });
       expect(state.noCode.map((p) => p.name)).toContain('Sin Codigo Uno');
       await moveToCode(tx, own, { date: '2026-06-16', from: { executionId: row.executionId }, to: { newCode: '9000ZZ' } });
       expect((await loadTforceWeek(tx, own, WEEK)).noCode.some((p) => p.name === 'Sin Codigo Uno')).toBe(false);

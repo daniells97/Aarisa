@@ -253,6 +253,13 @@
       "when": 1797205887805,
       "tag": "0035_claim_corrected_pieces",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797206887805,
+      "tag": "0036_weeks_sunday_to_saturday",
+      "breakpoints": true
     }
   ]
 }

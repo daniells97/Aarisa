@@ -46,15 +46,15 @@ describe('a new client, end to end, without code', () => {
     await setAssignment(tx, owner, { date: '2027-02-01', routeId: await routeId('BP-01'), payee: { driverId: nayibi.id } });
     await setAssignment(tx, owner, { date: '2027-02-01', routeId: await routeId('BP-02'), payee: { driverId: robert.id } });
     await recheckForDate(tx, owner, '2027-02-01', operation); // what the daily-list server function does after a change
-    const week = await loadTforceWeek(tx, owner, '2027-02-01', operation);
+    const week = await loadTforceWeek(tx, owner, '2027-01-31', operation);
     expect(week.summary).toMatchObject({ pieces: 230, routeDays: 2, matched: 2 });
 
-    const run = await loadRun(tx, owner, await payDates(tx, owner, operation, '2027-02-01', '2027-02-07'));
+    const run = await loadRun(tx, owner, await payDates(tx, owner, operation, '2027-01-31', '2027-02-06'));
     expect(run.totals).toMatchObject({ drivers: 2, routeDays: 2, packages: 230, payCents: 230 * 160, revenueCents: 230 * 210 });
     expect(run.status).toBe('ready');
     const op = await getOperation(tx, operation);
     const [line] = await tx.select().from(settlementLines).where(eq(settlementLines.operationId, op.id));
-    expect(line).toMatchObject({ kind: 'weekly_statement', expectedCents: 230 * 210, expectedDate: '2027-02-22' });
+    expect(line).toMatchObject({ kind: 'weekly_statement', expectedCents: 230 * 210, expectedDate: '2027-02-21' });
   }));
 
   it('report-code client: the report names the driver; an unknown code waits; a tier and other revenue are read', () => withRollback(async (tx) => {
@@ -70,7 +70,7 @@ describe('a new client, end to end, without code', () => {
     ]);
     const out = await importReport(tx, owner, { operation, fileName: 'cc.csv', text: 'Date,Courier ID,Zone A,Zone B,Fuel\n2027-02-02,CC-9,10,5,12.50\n' });
     expect(out).toMatchObject({ status: 'partial', unknownCodes: [{ code: 'CC-9', days: 1 }] });
-    const week = await loadHovershipWeek(tx, owner, '2027-02-01', operation);
+    const week = await loadHovershipWeek(tx, owner, '2027-01-31', operation);
     expect(week.unknownCodes).toHaveLength(1);
     expect(week.shows).toMatchObject({ tier4: false, tiers: true });
   }));

@@ -34,9 +34,9 @@ describe('clients and contract rules (stage 6a of the redesign)', () => {
     const op = await getOperation(tx, 'tforce');
     await clearTforceReports(tx);
     await importTforce(tx, owner, { fileName: 't.csv', text: TFORCE_CSV });
-    const lows = async () => (await loadTforceWeek(tx, owner, '2026-06-15')).exceptions.filter((e) => e.type === 'low_pieces').length;
+    const lows = async () => (await loadTforceWeek(tx, owner, '2026-06-14')).exceptions.filter((e) => e.type === 'low_pieces').length;
     expect(await lows()).toBe(2); // spec §9: 9000W Thu and 9000Z Fri
-    const week = { operation: 'tforce', from: '2026-06-15', to: '2026-06-21' };
+    const week = { operation: 'tforce', from: '2026-06-14', to: '2026-06-20' };
     expect((await dayApprovalState(tx, owner, week)).blockers.openExceptions).toBeGreaterThan(0);
 
     await expect(updateContractRules(tx, actorAs('finance'), op.id, { paymentTermsDays: 30, blocksPayrollOnExceptions: false, lowQuantityThresholdBp: 2000 })).rejects.toBeInstanceOf(ForbiddenError);

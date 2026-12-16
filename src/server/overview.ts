@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, lte, notInArray } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { exceptions, executionView, workView } from '~/db/schema';
-import { addDays, weekStart } from '~/domain/dates';
+import { addDays, firstWeekStartIn, weekStart } from '~/domain/dates';
 import { can } from '~/domain/permissions';
 import { assertCan, type Actor } from './actor';
 import { hovershipRange, latestHovershipWeek, loadHovershipWeek } from './hovership';
@@ -38,13 +38,11 @@ export type OverviewOp = {
   open: number; ratesMissing: boolean; hasData: boolean;
 };
 
-/** Mondays of the weeks that start in a month ("2026-11" → Nov 2, 9, 16, 23, 30). */
+/** Starts (Sundays) of the weeks that start in a month ("2026-11" → Nov 1, 8, 15, 22, 29). */
 export function weeksStartingIn(month: string) {
-  const first = `${month}-01`;
-  const dow = new Date(`${first}T12:00:00Z`).getUTCDay();
-  let monday = addDays(first, (8 - dow) % 7);
+  let start = firstWeekStartIn(month);
   const out: string[] = [];
-  while (monday.startsWith(month)) { out.push(monday); monday = addDays(monday, 7); }
+  while (start.startsWith(month)) { out.push(start); start = addDays(start, 7); }
   return out;
 }
 
@@ -90,7 +88,7 @@ export async function loadOverview(tx: Tx, actor: Actor, today: string, period: 
     range = { from: starts[0]!, to: addDays(starts.at(-1)!, 6) };
     weekCount = starts.length;
   } else {
-    const start = period.week ?? latest;
+    const start = period.week ? weekStart(period.week) : latest; // any day of a week (old Monday links) shows that week
     range = { from: start, to: addDays(start, 6) };
   }
   const { from, to } = range;

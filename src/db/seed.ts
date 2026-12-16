@@ -219,7 +219,7 @@ export async function seedSettlements(database: ReturnType<typeof createDb>) {
     const existing = await tx.select({ id: paymentsReceived.id }).from(paymentsReceived).where(eq(paymentsReceived.operationId, op!.id)).limit(1);
     if (existing.length) return console.log('Settlements: payments already loaded');
     const lines = await tx.select().from(settlementLines).where(and(eq(settlementLines.operationId, op!.id), eq(settlementLines.kind, 'invoice')));
-    for (const [start, paidOn] of [['2026-06-01', '2026-06-26'], ['2026-06-08', '2026-07-02']] as const) {
+    for (const [start, paidOn] of [['2026-05-31', '2026-06-26'], ['2026-06-07', '2026-07-02']] as const) {
       const line = lines.find((l) => l.periodStart === start);
       if (!line?.expectedCents) continue;
       await recordPayment(tx, SYSTEM_ACTOR, { operation: 'hovership', receivedOn: paidOn, amountCents: line.expectedCents, method: 'ACH', reference: `Sample ACH ${start}`, note: 'Illustrative sample payment', allocations: [{ lineId: line.id, amountCents: line.expectedCents }] });

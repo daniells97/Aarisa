@@ -15,10 +15,18 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 }
 
-/** Monday of the week containing `date` (weeks run Monday to Sunday). */
+/**
+ * Sunday of the week containing `date`: Aarisa's weeks run Sunday to Saturday, as it pays its drivers (AAR-004,
+ * Dec 16 2026; they ran Monday to Sunday before). Both clients' reports run Monday to Saturday, so each fits one week.
+ */
 export function weekStart(date: string): string {
-  const dow = new Date(`${date}T12:00:00Z`).getUTCDay(); // 0 = Sunday
-  return addDays(date, dow === 0 ? -6 : 1 - dow);
+  return addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay()); // 0 = Sunday
+}
+
+/** First week start on or after the 1st of a month ("2026-11" → Nov 1). */
+export function firstWeekStartIn(month: string): string {
+  const first = `${month}-01`;
+  return weekStart(first) === first ? first : addDays(weekStart(first), 7);
 }
 
 export function formatDate(date: string, locale: string, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) {

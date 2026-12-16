@@ -23,7 +23,7 @@ import { loadOverview } from './overview';
 // future week (Mon Mar 29 – Sun Apr 4, 2027; also the first week of a Hovership pay period). The client
 // reports are the June 2026 sample files moved to those dates. Everything is rolled back.
 
-const WEEK = '2027-03-29';
+const WEEK = '2027-03-28';
 const shift = (file: string, from: string, days: number, keep: (date: string) => boolean) => {
   const [head, ...rows] = readFileSync(`docs/seed/${file}`, 'utf8').trim().split('\n');
   const moved = rows.filter((r) => keep(r.slice(0, 10))).map((r) => addDays(r.slice(0, 10), days) + r.slice(10));
@@ -126,7 +126,7 @@ describe('a whole week, end to end', () => {
       // What the week must add up to.
       expect(out.tforceMonday).toEqual({ rows: 19, statuses: ['confirmed', 'changed'] }); // changed: the codes someone else ran
       expect(tf).toMatchObject({ status: 'done', pieces: 4910, unknownCodes: [] });
-      expect(hv).toMatchObject({ status: 'done', weeks: ['2027-03-29', '2027-04-05'], unknownCodes: [] });
+      expect(hv).toMatchObject({ status: 'done', weeks: ['2027-03-28', '2027-04-04'], unknownCodes: [] });
       // Confirming every usual driver every day flags the days a driver code didn't run (no pieces).
       expect(out.exceptionsBefore).toBe(42);
       expect(out.closedNoPieces).toBe(40);
@@ -136,9 +136,9 @@ describe('a whole week, end to end', () => {
       expect(out.robertAfter).toMatchObject({ payCents: 243 * 150 });
       expect(out.runTotals).toMatchObject({ status: 'ready', blockers: [], totals: { packages: 4910, payCents: 4910 * 150, revenueCents: 4910 * 200 + 7500 } });
       expect(out.paid).toMatchObject({ status: 'paid' });
-      expect(out.exportRobert).toBe('tforce,2027-03-29,2027-04-04,driver,Robert Arteaga,DUB061,6,243,0,0.00,364.50');
+      expect(out.exportRobert).toBe('tforce,2027-03-28,2027-04-03,driver,Robert Arteaga,DUB061,6,243,0,0.00,364.50');
       const lines = (out.settlements as { lines: { operation: string; kind: string; periodStart: string; expectedCents: number; expectedDate: string }[] }).lines;
-      expect(lines).toContainEqual(expect.objectContaining({ operation: 'tforce', kind: 'weekly_statement', periodStart: WEEK, expectedCents: 4910 * 200, expectedDate: '2027-05-04' }));
+      expect(lines).toContainEqual(expect.objectContaining({ operation: 'tforce', kind: 'weekly_statement', periodStart: WEEK, expectedCents: 4910 * 200, expectedDate: '2027-05-03' }));
       expect(lines).toContainEqual(expect.objectContaining({ operation: 'tforce', kind: 'extra_job', expectedCents: 7500 }));
       expect(out.history).toMatchObject({ tforcePieces: 4910, extraJobs: 1, loans: 1 });
       // Hovership's two weeks, approved and ready to pay with spec §9's total.

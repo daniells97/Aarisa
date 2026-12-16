@@ -231,7 +231,7 @@ export async function loadTforceWeek(tx: Tx, actor: Actor, start: string, operat
   const codeOf = new Map(routeRows.map((r) => [r.id, r.code]));
   const records = await tx.select().from(workView).where(and(eq(workView.operationId, op.id), eq(workView.source, 'client_report'), gte(workView.date, start), lte(workView.date, end)));
   const report: ReportRow[] = records.map((w) => ({ date: w.date, route: codeOf.get(w.routeId!)!, pieces: w.pieces }));
-  const shownDays = days.filter((d, i) => i < 6 || report.some((r) => r.date === d)); // Sunday only if it has work
+  const shownDays = days.filter((d, i) => i > 0 || report.some((r) => r.date === d)); // Sunday (the first day) only if it has work
 
   const { driver: dName, contractor: cName } = await payeeNameMaps(tx);
   const owners = await routeOwners(tx, start, routeRows.map((r) => r.id));

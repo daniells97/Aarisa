@@ -12,7 +12,7 @@ import { Figures, Panel } from './Panel';
 import { WarningDiamond } from './WarningDiamond';
 import { useFormat } from './format';
 import { rangeText } from './payroll-text';
-import { addDays, weekStart as weekStartOf } from '~/domain/dates';
+import { addDays, firstWeekStartIn, weekStart as weekStartOf } from '~/domain/dates';
 import { useClientName } from './ClientNames';
 
 type Data = Awaited<ReturnType<typeof getOverview>>;
@@ -21,11 +21,8 @@ function greeting(hour: number): MessageKey {
   return hour < 12 ? 'ov.morning' : hour < 18 ? 'ov.afternoon' : 'ov.evening';
 }
 
-/** First Monday of a month, to go from the month view back to a week in it. */
-function weekStartIn(month: string) {
-  const dow = new Date(`${month}-01T12:00:00Z`).getUTCDay();
-  return addDays(`${month}-01`, (8 - dow) % 7);
-}
+/** First week of a month, to go from the month view back to a week in it. */
+const weekStartIn = firstWeekStartIn;
 
 /** Overview (spec 6.2). Same component on `/` (desktop) and `/week` (phone). */
 export function Overview({ data, userName, hourLA, weekPath }: { data: Data; userName: string; hourLA: number; weekPath: '/' | '/week' }) {

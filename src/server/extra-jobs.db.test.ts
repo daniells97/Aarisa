@@ -69,15 +69,15 @@ describe('extra jobs (server)', () => {
       const owner = actorAs('owner');
       await clearTforceReports(tx);
       await importTforce(tx, owner, { fileName: 't.csv', text: TFORCE_CSV });
-      for (const e of (await loadTforceWeek(tx, owner, '2026-06-15')).exceptions.filter((x) => x.status === 'open')) {
+      for (const e of (await loadTforceWeek(tx, owner, '2026-06-14')).exceptions.filter((x) => x.status === 'open')) {
         await resolveTforceException(tx, owner, e.id, e.type === 'low_pieces' ? { action: 'pay_as_reported' } : { action: 'not_ours' });
       }
       const [ecom] = await tx.select().from(serviceTypes).where(eq(serviceTypes.code, 'ecommerce'));
       await addRate(tx, owner, { serviceTypeId: ecom!.id, tierId: null, clientRateCents: 150, driverRateCents: 110, effectiveFrom: '2026-06-01' });
-      const before = await rangePay(tx, 'tforce', '2026-06-15', '2026-06-21');
+      const before = await rangePay(tx, 'tforce', '2026-06-14', '2026-06-20');
       await createExtraJob(tx, owner, { clientUuid: randomUUID(), service: 'recovery_route', date: '2026-06-18', nearRouteId: null, payee: { contractorId: (await puma(tx)).id }, clientAmountCents: 180_00, driverAmountCents: 120_00, orderNumber: 'TF-55821', note: null });
-      expect((await rangePay(tx, 'tforce', '2026-06-15', '2026-06-21')).payCents - before.payCents).toBe(120_00);
-      const after = await loadRun(tx, owner, await payDates(tx, owner, 'tforce', '2026-06-15', '2026-06-21'));
+      expect((await rangePay(tx, 'tforce', '2026-06-14', '2026-06-20')).payCents - before.payCents).toBe(120_00);
+      const after = await loadRun(tx, owner, await payDates(tx, owner, 'tforce', '2026-06-14', '2026-06-20'));
       expect(after.totals.routeDays).toBe(73);
       expect(after.totals.extraJobs).toBe(1);
       expect(after.lines.find((l) => l.contractor)).toMatchObject({ routeDays: 10, extraJobs: 1 });

@@ -1,6 +1,6 @@
 import { addDays, daysBetween, weekStart } from './dates';
 
-// The date range of the History screen: a day, its week (Monday to Sunday), its month, or any range of up
+// The date range of the History screen: a day, its week (Sunday to Saturday), its month, or any range of up
 // to a year. Pure, so the screen and the server agree on it.
 
 export type HistoryPeriod = 'day' | 'week' | 'month' | 'range';

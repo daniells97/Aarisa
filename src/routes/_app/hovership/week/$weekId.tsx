@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState } from 'react';
 import { z } from 'zod';
-import { Link, createFileRoute, notFound, useRouter } from '@tanstack/react-router';
+import { Link, createFileRoute, notFound, useRouter, redirect } from '@tanstack/react-router';
 import { useLocale, useT, type MessageKey } from '~/i18n';
 import { addDays, weekStart } from '~/domain/dates';
 import { classifyStem, getHovershipWeek, resolveHovershipCode, saveBonus, uploadHovershipReport } from '~/server/hovership-fns';
@@ -25,8 +25,10 @@ import { REPORT_ACCEPT, readReportFile } from '~/ui/reportFile';
 type Week = Awaited<ReturnType<typeof getHovershipWeek>>;
 
 export const Route = createFileRoute('/_app/hovership/week/$weekId')({
-  beforeLoad: ({ params }) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(params.weekId) || weekStart(params.weekId) !== params.weekId) throw notFound();
+  beforeLoad: ({ params, search }) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(params.weekId) || Number.isNaN(Date.parse(params.weekId))) throw notFound();
+    // Any day goes to its week (Sunday to Saturday since AAR-004): old links that start on a Monday still work.
+    if (weekStart(params.weekId) !== params.weekId) throw redirect({ to: '/hovership/week/$weekId', params: { weekId: weekStart(params.weekId) }, search, replace: true });
   },
   validateSearch: z.object({ op: z.string().regex(/^[a-z0-9_]{1,40}$/).optional() }),
   loaderDeps: ({ search }) => ({ op: search.op }),

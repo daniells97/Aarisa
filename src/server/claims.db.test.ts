@@ -11,7 +11,7 @@ import { addRate } from './setup';
 import { importTforce, loadTforceWeek, resolveTforceException } from './tforce';
 
 // June 15 to 20 sample week (pnpm db:seed): 9000W on Thursday the 18th has 1 piece; it usually has 69 to 95.
-const WEEK = '2026-06-15';
+const WEEK = '2026-06-14';
 const owner = actorAs('owner');
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 
@@ -72,7 +72,7 @@ describe('claims from the weekly check (server)', () => {
       for (const e of (await loadTforceWeek(tx, owner, WEEK)).exceptions.filter((x) => x.status === 'open')) {
         await resolveTforceException(tx, owner, e.id, e.type === 'low_pieces' ? { action: 'pay_as_reported' } : { action: 'not_ours' });
       }
-      const weekRun = await payDates(tx, owner, 'tforce', WEEK, '2026-06-21');
+      const weekRun = await payDates(tx, owner, 'tforce', WEEK, '2026-06-20');
       const weekTotal = (await loadRun(tx, owner, weekRun)).totals.payCents;
       await approveRun(tx, owner, weekRun, weekTotal);
 
@@ -93,7 +93,7 @@ describe('claims from the weekly check (server)', () => {
       expect(adj).toMatchObject({ amountCents: 50_00, late: true, payPeriodId: null });
       // Not in the week already paid; the next payment pays it, as pay without a route-day.
       expect((await loadRun(tx, owner, weekRun)).totals.payCents).toBe(weekTotal);
-      const next = await createPayment(tx, owner, { operation: 'tforce', from: '2026-06-22', to: '2026-06-28', includesEarlier: false });
+      const next = await createPayment(tx, owner, { operation: 'tforce', from: '2026-06-21', to: '2026-06-27', includesEarlier: false });
       const k = (await karandeep(tx, next.runId))!;
       expect(k).toMatchObject({ payCents: 50_00, routeDays: 0 });
       await approveRun(tx, owner, next.runId, (await loadRun(tx, owner, next.runId)).totals.payCents);

@@ -9,7 +9,7 @@ import { claimCorrectedPieces, correctRecord, loadRecord, removeRecord, restoreR
 import { importTforce, loadTforceWeek } from './tforce';
 
 // The owner corrects a loaded report by hand (client request, Dec 9 2026). June sample data (pnpm db:seed).
-const WEEK = '2026-06-15';
+const WEEK = '2026-06-14';
 
 /** An owner with a name, as the change must say who made it. */
 async function ownerNamed(tx: Tx, name = 'Daniel Owner') {

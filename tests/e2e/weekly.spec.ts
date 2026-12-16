@@ -11,7 +11,7 @@ test.describe('weekly check', () => {
     const total = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Total' }) });
     for (const n of ['1,112', '870', '774', '796', '740', '618']) await expect(total).toContainText(n);
     await expect(page.getByRole('table').getByText(/\(needs a look/)).toHaveCount(3);
-    const approve = page.getByRole('button', { name: 'Approve Jun 15 to Jun 21' });
+    const approve = page.getByRole('button', { name: 'Approve Jun 14 to Jun 20' });
     await expect(approve).toBeDisabled();
     await expect(approve).toHaveAccessibleDescription('Resolve the open differences in those dates to approve.');
     await expect(page.getByText('Thursday, 1 piece', { exact: true })).toBeVisible();
