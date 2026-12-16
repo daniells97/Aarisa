@@ -99,50 +99,43 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
           </div>
         )}
       </div>
-      {/* Filter bar (Dec 16 2026, second pass): two compact rows, inline labels, soft blue for what's picked.
-          Row 1: period (dates and quick dates). Row 2: client, status and driver search. Same behavior. */}
+      {/* Filter bar (client's layout, Dec 16 2026): period with its quick dates under it; beside it three drop-down
+          lists (client, status, driver), each with a clear "All". Same behavior as before. */}
       <section className="fx" ref={barRef} aria-label={t('pdt.filters')}>
-        <div className="fx-row">
+        <div className="fx-period" role="group" aria-labelledby="fx-period">
           <span className="fx-label" id="fx-period">{t('fb.period')}</span>
           <div className="fx-dates">
-            <label className="fx-date"><span className="visually-hidden">{t('pdt.from')}</span>
-              <input className="fx-input" type="date" aria-label={t('pdt.from')} value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
+            <input className="fx-input" type="date" aria-label={t('pdt.from')} value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} />
             <span className="fx-dash" aria-hidden="true">→</span>
-            <label className="fx-date"><span className="visually-hidden">{t('pdt.to')}</span>
-              <input className="fx-input" type="date" aria-label={t('pdt.to')} value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
+            <input className="fx-input" type="date" aria-label={t('pdt.to')} value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} />
           </div>
-          <div className="fx-chips" role="group" aria-labelledby="fx-period">
+          <div className="fx-chips">
             {presets(today).map((p) => {
               const on = p.from === data.from && p.to === data.to;
               return <button key={p.key} type="button" className={on ? 'fx-chip on' : 'fx-chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
             })}
           </div>
         </div>
-        <div className="fx-row">
-          <div className="fx-group" role="radiogroup" aria-labelledby="fx-client">
-            <span className="fx-label" id="fx-client">{t('pdt.client')}</span>
-            <div className="fx-chips">
-              {[{ code: 'all', name: t('pdt.allClients') }, ...operations].map((o) => (
-                <button key={o.code} type="button" role="radio" aria-checked={client === o.code} className={client === o.code ? 'fx-chip on' : 'fx-chip'}
-                  onClick={() => go({ client: o.code === 'all' ? undefined : o.code })}>{o.code === 'all' ? o.name : clientName(o.code)}</button>
-              ))}
-            </div>
-          </div>
-          <div className="fx-group" role="radiogroup" aria-labelledby="fx-status">
-            <span className="fx-label" id="fx-status">{t('fb.status')}</span>
-            <div className="fx-chips">
-              {STATUSES.map((k) => (
-                <button key={k} type="button" role="radio" aria-checked={status === k} className={status === k ? 'fx-chip on' : 'fx-chip'} onClick={() => setStatus(k)}>{t(`fb.st.${k}`)}</button>
-              ))}
-            </div>
-          </div>
-          <div className="fx-search">
-            <Icon name="search" width={16} height={16} aria-hidden="true" />
-            {/* The drivers of these dates show as you type (native list, no new dependency). */}
-            <input className="fx-input" type="search" list="fx-drivers" aria-label={t('fb.driver')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('fb.searchHint')} />
-            <datalist id="fx-drivers">{data.people.map((p) => <option key={p.key} value={p.name} />)}</datalist>
-          </div>
-        </div>
+        <label className="fx-field">
+          <span className="fx-label">{t('pdt.client')}</span>
+          <select className={client !== 'all' ? 'fx-select on' : 'fx-select'} value={client} onChange={(e) => go({ client: e.target.value === 'all' ? undefined : e.target.value })}>
+            <option value="all">{t('fb.all')}</option>
+            {operations.map((o) => <option key={o.code} value={o.code}>{clientName(o.code)}</option>)}
+          </select>
+        </label>
+        <label className="fx-field">
+          <span className="fx-label">{t('fb.status')}</span>
+          <select className={status !== 'all' ? 'fx-select on' : 'fx-select'} value={status} onChange={(e) => setStatus(e.target.value as Status)}>
+            {STATUSES.map((k) => <option key={k} value={k}>{t(k === 'all' ? 'fb.all' : `fb.st.${k}`)}</option>)}
+          </select>
+        </label>
+        <label className="fx-field">
+          <span className="fx-label">{t('fb.driver')}</span>
+          <select className={q ? 'fx-select on' : 'fx-select'} value={q} onChange={(e) => setQ(e.target.value)}>
+            <option value="">{t('fb.all')}</option>
+            {[...data.people].sort((x, y) => x.name.localeCompare(y.name)).map((p) => <option key={p.key} value={p.name}>{p.name}</option>)}
+          </select>
+        </label>
       </section>
 
       <div className="pdt-main stack" style={{ gap: 16 }}>
