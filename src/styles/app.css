@@ -877,8 +877,8 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .pa-sum div { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; }
 .pa-sum dt { font-size: 13px; color: var(--ink-4); } .pa-sum dd { margin: 2px 0 0; font-weight: 600; font-size: 17px; }
 .pa-sum .strong { border-color: var(--brand); } .pa-sum .strong dd { color: var(--brand); font-weight: 700; }
-.pa-loan { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.pa-loan .input { width: 120px; text-align: right; }
+.pa-loan { display: grid; grid-template-columns: minmax(0, 1fr) 140px; align-items: center; gap: 6px 12px; }
+.pa-loan .input { width: 100%; text-align: right; }
 .pa-person-do { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 899px) {
   .pa-client { padding: 14px 16px; }
@@ -994,3 +994,109 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 @media (max-width: 640px) {
   .pick-bar-row .btn { flex: 1 0 100%; }
 }
+
+.pa-reasons { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pa-reasons legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 14px; }
+
+/* Loans to take back, per person (Dec 16 2026). */
+.pa-owe { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-md); }
+.pa-owe-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.pa-owe-head .sub { display: block; }
+.pa-owe-quick { display: flex; gap: 6px; }
+.pa-owe-net { margin: 0; font-size: 14px; font-weight: 600; }
+.pa-owe-net.neg { color: var(--red); }
+.pa-loan-err { grid-column: 1 / -1; }
+
+/* Payroll, Dec 16 2026: filters on a bar on top, figures in one row, the drivers as a table. */
+.pdt-layout { grid-template-columns: minmax(0, 1fr); }
+.pdt-bar { display: grid; gap: 12px; padding: 14px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.pdt-bar-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.pdt-bar .pdt-dates { display: flex; gap: 10px; }
+.pdt-bar .pdt-dates .field { gap: 2px; }
+.pdt-bar .pdt-dates .field span { font-size: 13px; color: var(--ink-3); }
+.pdt-bar .pdt-dates .input { width: 160px; min-height: 40px; }
+.pdt-bar .pdt-clients { display: flex; flex-wrap: wrap; gap: 6px; border: 0; margin: 0; padding: 0; }
+.pdt-bar .pdt-radio { position: relative; border: 1px solid var(--control); border-radius: 999px; min-height: 40px; padding: 0 14px; gap: 6px; }
+.pdt-bar .pdt-radio input { position: absolute; opacity: 0; pointer-events: none; }
+.pdt-bar .pdt-radio:focus-within { outline: 3px solid var(--focus, var(--brand)); outline-offset: 2px; }
+.pdt-search { width: min(280px, 100%); }
+.pdt-search .input { min-height: 40px; }
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0; border-top: 1px solid var(--line-soft); }
+.kpi { padding: 14px 20px; border-right: 1px solid var(--line-soft); min-width: 0; }
+.kpi:last-child { border-right: 0; }
+.kpi dt { font-size: 13px; color: var(--ink-3); font-weight: 500; }
+.kpi dd { margin: 2px 0 0; font-family: var(--font-cond); font-size: 26px; font-weight: 700; line-height: 1.15; }
+.kpi dd.neg { color: var(--red); }
+.kpi dd.kpi-sub { font-family: var(--font); font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+.unpaid-notice { margin: 0; align-items: flex-start; }
+.unpaid-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--control); border-radius: var(--r-md); overflow: hidden; }
+.seg button { border: 0; background: var(--surface); font: inherit; font-size: 14px; padding: 0 12px; min-height: 36px; cursor: pointer; color: var(--ink-2); }
+.seg button + button { border-left: 1px solid var(--control); }
+.seg button.on { background: var(--brand); color: #fff; font-weight: 600; }
+.pt-tools { display: flex; justify-content: flex-end; padding: 0 20px 8px; }
+.pt-wrap { border-top: 1px solid var(--line-soft); }
+.pt-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pt-table th, .pt-table td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: middle; white-space: nowrap; }
+.pt-table .r { text-align: right; }
+.pt-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 2; font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
+.pt-sort { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 4px 0; display: inline-flex; gap: 4px; align-items: center; }
+.pt-table th.r .pt-sort { justify-content: flex-end; width: 100%; }
+.pt-arrow { font-size: 10px; min-width: 8px; }
+.pt-name { position: sticky; left: 0; background: var(--surface); z-index: 1; font-weight: 400; }
+.pt-name button { display: flex; align-items: center; gap: 8px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; min-height: 36px; padding: 0; }
+.pt-name .sub { display: block; font-size: 12px; color: var(--ink-3); }
+.pt-chev { color: var(--ink-3); width: 12px; }
+.pt-row:hover td, .pt-row:hover th, .pt-row.open td, .pt-row.open th { background: var(--row-hover); }
+.pt-codes .plate { margin-right: 4px; }
+.pt-table .strong { font-weight: 700; }
+.pt-table .neg { color: var(--red); }
+.pt-table tfoot th, .pt-table tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--line); background: var(--surface); }
+.pt-table tfoot th { position: sticky; left: 0; }
+.pt-detail-row > td { padding: 0; background: var(--row-hover); white-space: normal; }
+.pt-detail { display: grid; gap: 12px; padding: 12px 16px 16px 40px; }
+.pt-days { border-collapse: collapse; font-size: 13.5px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-md); }
+.pt-days th, .pt-days td { padding: 6px 10px; border-bottom: 1px solid var(--line-soft); text-align: left; }
+.pt-days .r { text-align: right; }
+.pt-days .sub { display: block; font-size: 12px; color: var(--ink-3); }
+.pt-days th { font-size: 12px; color: var(--ink-3); font-weight: 600; }
+.pt-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; font-size: 13.5px; }
+.pt-facts h4 { margin: 0 0 4px; font-size: 13px; color: var(--ink-2); }
+.pt-facts ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.pt-facts li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pt-facts p { margin: 0; }
+@media (max-width: 899px) {
+  .pdt-bar { padding: 12px 16px; }
+  .pdt-bar-row { align-items: stretch; flex-direction: column; }
+  .pdt-bar .pdt-dates .input { width: 100%; min-height: 48px; }
+  .pdt-bar .pdt-dates { display: grid; grid-template-columns: 1fr 1fr; }
+  .pdt-bar .pdt-radio { min-height: 44px; }
+  .pdt-search { width: 100%; }
+  .kpi-row { grid-template-columns: 1fr 1fr; }
+  .kpi { border-bottom: 1px solid var(--line-soft); padding: 12px 16px; }
+  .kpi:nth-child(2n) { border-right: 0; }
+  .kpi dd { font-size: 22px; }
+  .pt-detail { padding: 12px; }
+  .pt-tools { padding: 0 16px 8px; }
+}
+
+/* One driver's pay receipt, to print or save as PDF (Dec 16 2026). */
+.receipt { max-width: 820px; margin: 0 auto; padding: 24px 20px 48px; background: var(--surface); color: var(--ink); font-size: 14px; }
+.receipt-tools { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 16px; flex-wrap: wrap; }
+.receipt-head { display: flex; align-items: center; gap: 20px; border-bottom: 2px solid var(--brand); padding-bottom: 12px; }
+.receipt-head h1 { margin: 0; font-family: var(--font-cond); font-size: 28px; }
+.receipt-head p { margin: 2px 0 0; color: var(--ink-2); }
+.receipt-who { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 0; font-size: 18px; }
+.receipt h2 { font-size: 15px; margin: 20px 0 6px; color: var(--ink-2); }
+.receipt table { width: 100%; border-collapse: collapse; }
+.receipt th, .receipt td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
+.receipt .r { text-align: right; }
+.receipt .sub { display: block; font-size: 12px; color: var(--ink-3); }
+.receipt tfoot th, .receipt tfoot td { font-weight: 700; border-bottom: 0; }
+.receipt-sum { margin: 20px 0 0 auto; max-width: 380px; display: grid; gap: 6px; }
+.receipt-sum div { display: flex; justify-content: space-between; gap: 12px; }
+.receipt-sum dd { margin: 0; }
+.receipt-sum .strong { border-top: 2px solid var(--ink); padding-top: 6px; font-weight: 700; font-size: 18px; }
+.receipt-foot { margin-top: 20px; color: var(--ink-2); }
+@media print { .no-print { display: none !important; } .receipt { padding: 0; } body { background: #fff; } }
+.pp-paid { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -267,6 +267,13 @@
       "when": 1797300000000,
       "tag": "0037_approve_person_days",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797310000000,
+      "tag": "0038_line_paid",
+      "breakpoints": true
     }
   ]
 }

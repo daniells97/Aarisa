@@ -31,7 +31,7 @@ export const Route = createFileRoute('/payroll-detail-export')({
           const t = (k: MessageKey, v?: Record<string, string | number>) => translate(actor.locale, k, v);
           const $ = (c: number) => c / 100;
           const cl = (c: string) => d.clientNames[c] ?? c;
-          const st = (s: 'not_approved' | 'approved' | 'paid') => t(`pdt.st.${s}` as MessageKey);
+          const st = (s: 'not_approved' | 'approved' | 'in_payment' | 'paid') => t(`pdt.st.${s}` as MessageKey);
           const T = d.totals;
           const file = xlsx([
             {

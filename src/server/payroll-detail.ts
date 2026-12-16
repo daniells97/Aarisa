@@ -1,6 +1,6 @@
-import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { approvedDays, extraJobView, payPeriods, payrollRuns, routes, serviceTiers, serviceTypes, users } from '~/db/schema';
+import { approvedDays, extraJobView, payPeriods, payrollLines, payrollRuns, routes, serviceTiers, serviceTypes, users } from '~/db/schema';
 import { can } from '~/domain/permissions';
 import { approvalLookup, dayApprovalState } from './approvals';
 import { payeeIdsByKey } from './executions';
@@ -14,7 +14,9 @@ import { payeeNameMaps } from './people';
 /** Longest range the payroll detail reads at once. */
 export const PAYROLL_DETAIL_MAX_DAYS = 366;
 
-type DayState = 'not_approved' | 'approved' | 'paid';
+/** not_approved; approved (not in a payment yet); in_payment (in an approved payment, that person not paid yet); paid. */
+type DayState = 'not_approved' | 'approved' | 'in_payment' | 'paid';
+const inPayment = (s: DayState) => s === 'in_payment' || s === 'paid';
 
 /**
  * Payroll by driver for any dates and one client or all of them (client request, Dec 9 2026): each person's
@@ -34,7 +36,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     clients: Set<string>;
     revenueCents: number; costCents: number; revenueUnknown: boolean;
     routes: Map<string, { client: string; code: string; days: number; units: number; payCents: number }>;
-    days: { date: string; client: string; route: string | null; units: number; workCents: number; bonusCents: number; state: DayState; missingRate: boolean }[];
+    days: { date: string; client: string; route: string | null; units: number; workCents: number; bonusCents: number; bonusReason: string | null; state: DayState; missingRate: boolean }[];
     extras: { date: string; client: string; service: string; serviceEs: string | null; order: string | null; note: string | null; payCents: number; state: DayState }[];
   };
   const people = new Map<string, Person>();
@@ -54,11 +56,17 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
     // A person's day: their own approval (only some people approved that day, Dec 16 2026) or the whole day's.
     const approvalOf = approvalLookup(approved);
     const statusOf = new Map(approved.map((a) => [a.id, a.runStatus]));
+    // Paid driver by driver (Dec 16 2026): a person's day in an approved payment is paid once their line is.
+    const runIds = [...new Set(approved.map((a) => a.runId).filter((x): x is string => !!x))];
+    const linePaid = new Set(runIds.length ? (await tx.select({ runId: payrollLines.runId, payeeId: payrollLines.payeeId }).from(payrollLines)
+      .where(and(inArray(payrollLines.runId, runIds), isNotNull(payrollLines.paidAt)))).map((l) => `${l.runId}|${l.payeeId}`) : []);
     const stateFor = (date: string, key: string): DayState => {
-      const a = approvalOf(date, payeeOfKey.get(key));
+      const payeeId = payeeOfKey.get(key);
+      const a = approvalOf(date, payeeId);
       if (!a) return 'not_approved';
       const st = statusOf.get(a.id);
-      return st === 'approved' || st === 'paid' ? 'paid' : 'approved';
+      if (st !== 'approved' && st !== 'paid') return 'approved';
+      return st === 'paid' || linePaid.has(`${a.runId}|${payeeId}`) ? 'paid' : 'in_payment';
     };
     const routeIds = [...new Set(items.map((i) => i.routeId).filter((x): x is string => !!x))];
     const codes = new Map(routeIds.length ? (await tx.select({ id: routes.id, code: routes.code }).from(routes).where(inArray(routes.id, routeIds))).map((r) => [r.id, r.code]) : []);
@@ -83,7 +91,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       const state = stateFor(i.date, key);
       const pc = perClient.get(op.code) ?? perClient.set(op.code, { unpaidCents: 0, unpaidDays: new Set(), missingRate: 0, people: new Set() }).get(op.code)!;
       pc.people.add(key);
-      if (state !== 'paid') { pc.unpaidCents += i.payCents; pc.unpaidDays.add(i.date); if (i.missingRate) pc.missingRate++; }
+      if (!inPayment(state)) { pc.unpaidCents += i.payCents; pc.unpaidDays.add(i.date); if (i.missingRate) pc.missingRate++; }
       for (const m of i.missingRates ?? []) {
         const mk = `${op.code}|${m.serviceTypeId}|${m.tierId ?? ''}`;
         const e = missing.get(mk) ?? { operation: op.code, serviceTypeId: m.serviceTypeId, tierId: m.tierId, first: i.date, last: i.date, days: 0 };
@@ -96,7 +104,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       } else {
         const code = i.routeId ? codes.get(i.routeId) ?? null : null;
         const units = i.packages + i.stops;
-        p.days.push({ date: i.date, client: op.code, route: code, units, workCents: i.payCents - i.bonusCents, bonusCents: i.bonusCents, state, missingRate: i.missingRate });
+        p.days.push({ date: i.date, client: op.code, route: code, units, workCents: i.payCents - i.bonusCents, bonusCents: i.bonusCents, bonusReason: i.bonusReason ?? null, state, missingRate: i.missingRate });
         const rk = `${op.code}|${code ?? ''}`;
         const r = p.routes.get(rk) ?? { client: op.code, code: code ?? '', days: 0, units: 0, payCents: 0 };
         r.days++; r.units += units; r.payCents += i.payCents - i.bonusCents;
@@ -143,13 +151,13 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       repaidCents: loan?.repaidCents ?? 0,
       netCents: grossCents - (loan?.repaidCents ?? 0),
       notApprovedCents: sum(all.filter((x) => x.state === 'not_approved'), (x) => x.cents),
-      approvedCents: sum(all.filter((x) => x.state === 'approved'), (x) => x.cents),
+      approvedCents: sum(all.filter((x) => x.state === 'approved' || x.state === 'in_payment'), (x) => x.cents),
       paidCents: sum(all.filter((x) => x.state === 'paid'), (x) => x.cents),
       missingRateDays: days.filter((d) => d.missingRate).length,
       // What the person's work left Aarisa (what the client pays − what the person gets); money roles, when known.
       profitCents: showMoney && !p.revenueUnknown && !days.some((d) => d.missingRate) ? p.revenueCents - p.costCents : null,
       // The person's state goes by their days, not by money (a day without a rate is $0 but still not approved).
-      state: (all.some((x) => x.state === 'not_approved') ? 'not_approved' : all.some((x) => x.state === 'approved') ? 'approved' : 'paid') as DayState,
+      state: (all.some((x) => x.state === 'not_approved') ? 'not_approved' : all.some((x) => x.state === 'approved') ? 'approved' : all.some((x) => x.state === 'in_payment') ? 'in_payment' : 'paid') as DayState,
       loans: loan,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
@@ -166,6 +174,9 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       .leftJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id)).leftJoin(users, eq(users.id, payrollRuns.approvedBy))
       .where(and(eq(payPeriods.operationId, op.id), eq(payPeriods.kind, 'payment'), lte(payPeriods.startDate, input.to), gte(payPeriods.endDate, input.from)));
     const done = runs.filter((r) => r.run && (r.run.status === 'approved' || r.run.status === 'paid'));
+    const doneIds = done.map((r) => r.run!.id);
+    const counts = new Map(doneIds.length ? (await tx.select({ runId: payrollLines.runId, lines: sql<number>`count(*)::int`, paid: sql<number>`count(${payrollLines.paidAt})::int` })
+      .from(payrollLines).where(inArray(payrollLines.runId, doneIds)).groupBy(payrollLines.runId)).map((c) => [c.runId, c]) : []);
     if (!pc && !done.length) continue;
     const open = await openPayment(tx, op.id);
     const approval = pc?.unpaidDays.size ? await dayApprovalState(tx, actor, { operation: op.code, from: input.from, to: input.to }) : null;
@@ -178,6 +189,7 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
       done: done.map((r) => ({
         runId: `${op.code}-x${r.period.id}`, start: r.period.startDate, end: r.period.endDate, status: r.run!.status as 'approved' | 'paid',
         payCents: Number((r.run!.totals as { payCents?: number } | null)?.payCents ?? 0), by: r.by, at: r.run!.approvedAt?.toISOString() ?? null, paidAt: r.run!.paidAt?.toISOString() ?? null,
+        lines: counts.get(r.run!.id)?.lines ?? 0, paidLines: counts.get(r.run!.id)?.paid ?? 0,
       })).sort((a, b) => a.start.localeCompare(b.start)),
     });
   }

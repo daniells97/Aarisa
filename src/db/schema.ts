@@ -711,6 +711,11 @@ export const payrollLines = core.table('payroll_lines', {
   bonusCents: cents('adjustment_cents').notNull(), // bonuses and other pay adjustments
   payCents: cents('pay_cents').notNull(),
   marginCents: cents('margin_cents').notNull(),
+  // Paid driver by driver (Dec 16 2026): when, how (zelle, transfer, cash, check, other; 'nothing' = net $0) and by whom.
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  paidMethod: text('paid_method'),
+  paidReference: text('paid_reference'),
+  paidBy: uuid('paid_by_user_id').references(() => users.id),
 }, (t) => [uniqueIndex('payroll_lines_run_payee').on(t.runId, t.payeeId)]);
 
 // ---------- settlements ----------

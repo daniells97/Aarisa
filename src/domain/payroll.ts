@@ -22,6 +22,8 @@ export interface RunItem extends Payee {
   extraJob?: boolean;
   /** A correction for an earlier, closed period (an accepted claim): pay only, no day, no revenue. */
   correction?: boolean;
+  /** Why the bonus was given, when someone wrote it (optional, Dec 16 2026). */
+  bonusReason?: string | null;
   /** Where it comes from, for the detail by driver (not used in the totals). */
   executionId?: string;
   routeId?: string | null;

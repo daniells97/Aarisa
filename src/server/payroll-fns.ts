@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { read, run } from './fn';
-import { approveRun, createPayment, deletePayment, listRuns, loadRun, markRunPaid, reopenRun, setIncludesEarlier } from './payroll';
+import { approveRun, createPayment, deletePayment, listRuns, loadRun, markLinePaid, markRunPaid, PAY_METHODS, reopenRun, setIncludesEarlier, unmarkLinePaid } from './payroll';
 
 const runId = z.string().regex(/^[a-z0-9_]{1,40}-(\d{4}-\d{2}-\d{2}|x[0-9a-f-]{36})$/);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -20,9 +20,23 @@ export const reopen = createServerFn({ method: 'POST' })
   .validator(z.object({ runId }))
   .handler(({ data }) => run('payroll.reopen', async (tx, actor) => (await reopenRun(tx, actor, data.runId)).id));
 
+const method = z.enum(PAY_METHODS);
+const reference = z.string().max(120).nullable().optional();
+const who = { driverId: z.string().uuid().nullable().optional(), contractorId: z.string().uuid().nullable().optional() };
+
+/** "Mark all as paid": everyone left on the payment, the same way (Dec 16 2026). */
 export const markPaid = createServerFn({ method: 'POST' })
-  .validator(z.object({ runId }))
-  .handler(({ data }) => run('payroll.approve', async (tx, actor) => (await markRunPaid(tx, actor, data.runId)).id));
+  .validator(z.object({ runId, method: method.nullable().optional(), reference }))
+  .handler(({ data }) => run('payroll.approve', async (tx, actor) => (await markRunPaid(tx, actor, data.runId, new Date(), { method: data.method, reference: data.reference })).id));
+
+/** One person of the payment is paid, with how (Dec 16 2026). */
+export const markPersonPaid = createServerFn({ method: 'POST' })
+  .validator(z.object({ runId, method, reference, ...who }))
+  .handler(({ data }) => run('payroll.approve', (tx, actor) => markLinePaid(tx, actor, data)));
+
+export const unmarkPersonPaid = createServerFn({ method: 'POST' })
+  .validator(z.object({ runId, ...who }))
+  .handler(({ data }) => run('payroll.approve', async (tx, actor) => { await unmarkLinePaid(tx, actor, data); return true; }));
 
 /** A new payment: the dates to pay (a week, a day, any range) and whether earlier approved days go in. */
 export const newPayment = createServerFn({ method: 'POST' })
@@ -71,8 +85,16 @@ export const editApprovedPayment = createServerFn({ method: 'POST' })
 
 /** A bonus on one person's day, any client. */
 export const saveDayBonus = createServerFn({ method: 'POST' })
-  .validator(z.object({ operation: opCode, date: isoDate, driverId: uuid.optional(), contractorId: uuid.optional(), bonusCents: z.number().int().min(0).max(5_000_00) }))
+  .validator(z.object({ operation: opCode, date: isoDate, driverId: uuid.optional(), contractorId: uuid.optional(), bonusCents: z.number().int().min(0).max(5_000_00), reason: z.string().max(200).nullable().optional() }))
   .handler(({ data }) => run('payroll.approve', async (tx, actor) => {
     const { setDayBonus } = await import('./pay-dates');
     return setDayBonus(tx, actor, data);
+  }));
+
+/** Everything an approved payment paid, person by person (Dec 16 2026): the payment page's detail and the receipts. */
+export const getPaymentStatement = createServerFn({ method: 'GET' })
+  .validator(z.object({ runId }))
+  .handler(({ data }) => read('payroll.view', async (tx, actor) => {
+    const { paymentStatement } = await import('./payment-statement');
+    return paymentStatement(tx, actor, data.runId);
   }));

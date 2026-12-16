@@ -39,16 +39,18 @@ export async function approvePayDates(tx: Tx, actor: Actor, input: {
       ...p.days.map((d) => ({ k: `${d.date}|${p.payeeId}`, state: d.state, cents: d.workCents + d.bonusCents, missingRate: d.missingRate })),
       ...p.extras.map((x) => ({ k: `${x.date}|${p.payeeId}`, state: x.state, cents: x.payCents, missingRate: false })),
     ]).filter((l) => want.has(l.k));
-    const found = new Set(lines.filter((l) => l.state !== 'paid').map((l) => l.k));
-    if (lines.some((l) => l.state === 'paid')) throw new RuleError('dates_already_paid');
+    const taken = (s: string) => s === 'paid' || s === 'in_payment';
+    const found = new Set(lines.filter((l) => !taken(l.state)).map((l) => l.k));
+    if (lines.some((l) => taken(l.state))) throw new RuleError('dates_already_paid');
     if (found.size !== want.size) throw new RuleError('nothing_to_pay');
     if (lines.some((l) => l.missingRate)) throw new RuleError('run_not_ready');
     if (lines.reduce((s, l) => s + l.cents, 0) !== input.expectedCents) throw new RuleError('total_changed');
   } else {
-    const unpaid = seen.totals.grossCents - seen.totals.paidCents;
+    const unpaid = seen.payments.find((x) => x.operation === op.code)?.unpaidCents ?? 0;
+    const open = (s: string) => s === 'not_approved' || s === 'approved';
     if (unpaid !== input.expectedCents) throw new RuleError('total_changed');
-    if (unpaid === 0 && !seen.people.some((p) => p.state !== 'paid')) throw new RuleError('nothing_to_pay');
-    if (seen.people.some((p) => p.days.some((d) => d.state !== 'paid' && d.missingRate))) throw new RuleError('run_not_ready');
+    if (unpaid === 0 && !seen.people.some((p) => open(p.state))) throw new RuleError('nothing_to_pay');
+    if (seen.people.some((p) => p.days.some((d) => open(d.state) && d.missingRate))) throw new RuleError('run_not_ready');
   }
 
   const open = await openPayment(tx, op.id);
@@ -97,7 +99,7 @@ export async function editPayment(tx: Tx, actor: Actor, runId: string) {
 }
 
 /** A bonus on one person's day, for any client (the day must not be approved). Replaces that day's bonus. */
-export async function setDayBonus(tx: Tx, actor: Actor, input: { operation: string; date: string; driverId?: string; contractorId?: string; bonusCents: number }) {
+export async function setDayBonus(tx: Tx, actor: Actor, input: { operation: string; date: string; driverId?: string; contractorId?: string; bonusCents: number; reason?: string | null }) {
   assertCan(actor, 'payroll.approve');
   const op = await getOperation(tx, input.operation);
   if (!Number.isInteger(input.bonusCents) || input.bonusCents < 0) throw new RuleError('invalid_amount');
@@ -106,7 +108,7 @@ export async function setDayBonus(tx: Tx, actor: Actor, input: { operation: stri
     input.driverId ? eq(executionView.payeeDriverId, input.driverId) : eq(executionView.payeeContractorId, input.contractorId ?? '00000000-0000-0000-0000-000000000000')));
   await assertNotLocked(tx, op, input.date, day?.payeeId);
   if (!day?.payeeId) throw new RuleError('not_found');
-  const { after } = await setManualBonus(tx, actor, { executionId: day.id, payeeId: day.payeeId, amountCents: input.bonusCents });
+  const { after } = await setManualBonus(tx, actor, { executionId: day.id, payeeId: day.payeeId, amountCents: input.bonusCents, reason: input.reason });
   return { bonusCents: Number(after?.amountCents ?? 0) };
 }
 

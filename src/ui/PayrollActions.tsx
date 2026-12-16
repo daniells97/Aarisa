@@ -61,7 +61,7 @@ export function unitsOf(p: Person): Unit[] {
     const u = map.get(key) ?? { key, client, date, payeeId: p.payeeId!, cents: 0, state, missingRate: false };
     u.cents += cents;
     if (missingRate) u.missingRate = true;
-    if (state === 'paid') u.state = 'paid';
+    if (state === 'paid' || state === 'in_payment') u.state = state;
     map.set(key, u);
   };
   for (const d of p.days) add(d.client, d.date, d.workCents + d.bonusCents, d.state, d.missingRate);
@@ -71,7 +71,7 @@ export function unitsOf(p: Person): Unit[] {
 
 /** Why a unit can't be picked: paid, no rate, or its day can't be approved (report missing, open differences). */
 export function pickBlock(data: Detail, u: Unit): MessageKey | null {
-  if (u.state === 'paid') return 'pick.why.paid';
+  if (u.state === 'paid' || u.state === 'in_payment') return 'pick.why.paid';
   if (u.missingRate) return 'pick.why.rate';
   const pay = data.payments.find((x) => x.operation === u.client);
   if (pay?.open?.reopened && (pay.open.start !== data.from || pay.open.end !== data.to)) return 'pick.why.reopened';
@@ -174,12 +174,14 @@ export function PaymentsPanel({ data }: { data: Detail }) {
                     {range(d.start, d.end)} · <strong className="num">{f.money(d.payCents)}</strong>
                     <span className="sub">{d.status === 'paid' && d.paidAt
                       ? t('pa.paidOn', { when: f.dateTime(d.paidAt) })
-                      : d.at ? t('pa.approvedBy', { who: d.by ?? '', when: f.dateTime(d.at) }) : ''}</span>
+                      : d.at ? t('pa.approvedBy', { who: d.by ?? '', when: f.dateTime(d.at) }) : ''}
+                      {d.status === 'approved' && d.lines > 0 && ` · ${t('up.progress', { paid: f.number(d.paidLines), total: f.number(d.lines) })}`}</span>
                   </span>
                   <span className="pa-done-do">
-                    {data.owner && d.status === 'approved' && <Button size="sm" onClick={() => setEditing(d)}>{t('pa.edit')}</Button>}
-                    {data.owner && d.status === 'approved' && <Button size="sm" variant="primary" onClick={() => setPaying(d)}>{t('pa.markPaid')}</Button>}
-                    <Link className="pa-see" to="/payroll/$runId" params={{ runId: d.runId }}>{t('pa.see')}</Link>
+                    {data.owner && d.status === 'approved' && d.paidLines === 0 && <Button size="sm" onClick={() => setEditing(d)}>{t('pa.edit')}</Button>}
+                    {d.status === 'approved'
+                      ? <Link className={buttonClass('primary', 'sm')} to="/payroll/$runId" params={{ runId: d.runId }}>{t('up.go')}</Link>
+                      : <Link className="pa-see" to="/payroll/$runId" params={{ runId: d.runId }}>{t('pa.see')}</Link>}
                   </span>
                 </div>
               ))}
@@ -254,14 +256,32 @@ function ApproveDialog({ data, payment, picked, onClose }: { data: Detail; payme
   const pick = usePick();
   const earned = picked ? picked.cents : payment.unpaidCents;
   const pickedPeople = picked ? new Set(picked.items.map((i) => i.payeeId)) : null;
-  // People of this client who owe: the owner chooses what to take back in this payment (nothing by default).
-  const owing = data.people.filter((p) => p.clients.includes(payment.operation) && p.loans && p.loans.items.some((l) => l.balanceCents > 0)
+  // People of this client who owe (Dec 16 2026): each loan comes filled with what the person owes, never more than
+  // what they earn in this payment (so nobody ends below $0); "All" and "None" set it in one tap, any amount can be typed.
+  const units = data.people.flatMap(unitsOf).filter((u) => u.client === payment.operation && (u.state === 'not_approved' || u.state === 'approved')
+    && (!picked || picked.items.some((i) => i.date === u.date && i.payeeId === u.payeeId)));
+  const earnedOf = (p: Person) => units.filter((u) => u.payeeId === p.payeeId).reduce((s, u) => s + u.cents, 0);
+  const balanceOf = (l: NonNullable<Person['loans']>['items'][number]) => Math.max(0, l.balanceCents + (data.deductedOnOpen[l.id] ?? 0));
+  const owing = data.people.filter((p) => p.clients.includes(payment.operation) && p.loans && p.loans.items.some((l) => balanceOf(l) > 0)
     && (!pickedPeople || (p.payeeId && pickedPeople.has(p.payeeId))));
-  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(
-    owing.flatMap((p) => p.loans!.items.filter((l) => l.balanceCents > 0).map((l) => [l.id, data.deductedOnOpen[l.id] ? centsToInput(data.deductedOnOpen[l.id]) : '']))));
-  const parsed = Object.entries(amounts).map(([loanId, v]) => ({ loanId, cents: v.trim() ? parseAmount(v) : 0 }));
-  const bad = parsed.some((x) => x.cents === undefined || x.cents === null)
-    || owing.some((p) => p.loans!.items.some((l) => (parsed.find((x) => x.loanId === l.id)?.cents ?? 0)! > Math.max(0, l.balanceCents + (data.deductedOnOpen[l.id] ?? 0))));
+  const loansOf = (p: Person) => p.loans!.items.filter((l) => balanceOf(l) > 0).sort((x, y) => x.givenOn.localeCompare(y.givenOn));
+  const suggest = (p: Person) => {
+    let left = Math.max(0, earnedOf(p));
+    return loansOf(p).map((l) => { const c = Math.min(balanceOf(l), left); left -= c; return [l.id, c ? centsToInput(c) : ''] as const; });
+  };
+  const anyOnOpen = owing.some((p) => loansOf(p).some((l) => data.deductedOnOpen[l.id]));
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(owing.flatMap((p) => anyOnOpen
+    ? loansOf(p).map((l) => [l.id, data.deductedOnOpen[l.id] ? centsToInput(data.deductedOnOpen[l.id]) : ''] as const)
+    : suggest(p))));
+  const centsOf = (id: string) => { const v = (amounts[id] ?? '').trim(); return v ? parseAmount(v) : 0; };
+  const errorOf = (l: NonNullable<Person['loans']>['items'][number]) => {
+    const c = centsOf(l.id);
+    if (c === undefined || c === null) return t('pa.err.invalid');
+    if (c > balanceOf(l)) return t('pa.err.over', { amount: f.money(balanceOf(l)) });
+    return null;
+  };
+  const parsed = owing.flatMap((p) => loansOf(p).map((l) => ({ loanId: l.id, cents: centsOf(l.id) })));
+  const bad = owing.some((p) => loansOf(p).some((l) => errorOf(l)));
   const deducted = parsed.reduce((s, x) => s + (x.cents ?? 0), 0);
   const short = (d: string) => f.date(d, { day: 'numeric', month: 'short', year: 'numeric' });
   const approve = async () => {
@@ -295,16 +315,40 @@ function ApproveDialog({ data, payment, picked, onClose }: { data: Detail; payme
           <section className="stack" style={{ gap: 8 }}>
             <h3 className="pdt-h" style={{ margin: 0 }}>{t('pa.loansTitle')}</h3>
             <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('pa.loansHint')}</p>
-            {owing.flatMap((p) => p.loans!.items.filter((l) => l.balanceCents > 0).map((l) => (
-              <div key={l.id} className="pa-loan">
-                <span><strong>{p.name}</strong><span className="sub">{t(`pdt.kind.${l.kind}` as MessageKey)} · {t('pa.owes', { amount: f.money(l.balanceCents + (data.deductedOnOpen[l.id] ?? 0)) })}</span></span>
-                <label className="visually-hidden" htmlFor={`pa-${l.id}`}>{t('pa.takeBackOf', { name: p.name })}</label>
-                <input id={`pa-${l.id}`} className="input num" inputMode="decimal" placeholder="0.00" value={amounts[l.id] ?? ''} onChange={(e) => setAmounts((a) => ({ ...a, [l.id]: e.target.value }))} />
-              </div>
-            )))}
+            {owing.map((p) => {
+              const take = loansOf(p).reduce((s, l) => s + (centsOf(l.id) ?? 0), 0);
+              const net = earnedOf(p) - take;
+              return (
+                <div key={p.key} className="pa-owe">
+                  <div className="pa-owe-head">
+                    <span><strong>{p.name}</strong>
+                      <span className="sub">{t('pa.earnsOwes', { earns: f.money(earnedOf(p)), owes: f.money(loansOf(p).reduce((s, l) => s + balanceOf(l), 0)) })}</span></span>
+                    <span className="pa-owe-quick">
+                      <button type="button" className="chip" onClick={() => setAmounts((a) => ({ ...a, ...Object.fromEntries(suggest(p)) }))}>{t('pa.all')}</button>
+                      <button type="button" className="chip" onClick={() => setAmounts((a) => ({ ...a, ...Object.fromEntries(loansOf(p).map((l) => [l.id, ''])) }))}>{t('pa.none')}</button>
+                    </span>
+                  </div>
+                  {loansOf(p).map((l) => {
+                    const err = errorOf(l);
+                    return (
+                      <div key={l.id} className="pa-loan">
+                        <span className="sub">{t(`pdt.kind.${l.kind}` as MessageKey)} · {f.date(l.givenOn, { day: 'numeric', month: 'short' })} · {t('pa.owes', { amount: f.money(balanceOf(l)) })}</span>
+                        <label className="visually-hidden" htmlFor={`pa-${l.id}`}>{t('pa.takeBackOf', { name: p.name })}</label>
+                        <input id={`pa-${l.id}`} className="input num" inputMode="decimal" placeholder="0.00" value={amounts[l.id] ?? ''}
+                          aria-invalid={err ? true : undefined} aria-describedby={err ? `pa-${l.id}-err` : undefined}
+                          onChange={(e) => setAmounts((a) => ({ ...a, [l.id]: e.target.value }))} />
+                        {err && <span id={`pa-${l.id}-err`} className="field-error pa-loan-err">{err}</span>}
+                      </div>
+                    );
+                  })}
+                  <p className={net < 0 ? 'pa-owe-net neg' : 'pa-owe-net'}>{net < 0 ? t('pa.netNegative', { amount: f.money(net) }) : t('pa.gets', { amount: f.money(net) })}</p>
+                </div>
+              );
+            })}
           </section>
         )}
         <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('pa.afterApprove')}</p>
+        {bad && <p className="field-error" role="alert" style={{ margin: 0 }}>{t('pa.err.fix')}</p>}
         <FormError>{error}</FormError>
       </div>
     </Dialog>
@@ -361,6 +405,14 @@ export function PersonActions({ p, data }: { p: Person; data: Detail }) {
   );
 }
 
+const BONUS_REASONS = ['pa.reason.hard', 'pa.reason.cover', 'pa.reason.holiday', 'pa.reason.many'] as const;
+
+/** A bonus's reason as people read it: the imported file's own note is translated. */
+export function bonusReasonText(t: ReturnType<typeof useT>, reason: string | null | undefined) {
+  if (!reason) return null;
+  return reason === 'From the imported file' ? t('pa.reason.file') : reason;
+}
+
 function BonusDialog({ p, onClose }: { p: Person; onClose: () => void }) {
   const t = useT();
   const f = useFormat();
@@ -372,11 +424,12 @@ function BonusDialog({ p, onClose }: { p: Person; onClose: () => void }) {
   const [pick, setPick] = useState(days[0] ? `${days[0].client}|${days[0].date}` : '');
   const day = days.find((d) => `${d.client}|${d.date}` === pick);
   const [amount, setAmount] = useState(day?.bonusCents ? centsToInput(day.bonusCents) : '');
+  const [reason, setReason] = useState(day?.bonusReason ?? '');
   const cents = parseAmount(amount);
   const save = async () => {
     if (!day) return;
     if (cents == null) return setError(t('error.invalid_amount'));
-    const ok = await act(() => saveDayBonus({ data: { operation: day.client, date: day.date, ...(p.driverId ? { driverId: p.driverId } : { contractorId: p.contractorId! }), bonusCents: cents } }), t('pa.bonusSaved', { name: p.name }));
+    const ok = await act(() => saveDayBonus({ data: { operation: day.client, date: day.date, ...(p.driverId ? { driverId: p.driverId } : { contractorId: p.contractorId! }), bonusCents: cents, reason: reason.trim() || null } }), t('pa.bonusSaved', { name: p.name }));
     if (ok) onClose();
   };
   return (
@@ -391,12 +444,23 @@ function BonusDialog({ p, onClose }: { p: Person; onClose: () => void }) {
             setPick(e.target.value);
             const d = days.find((x) => `${x.client}|${x.date}` === e.target.value);
             setAmount(d?.bonusCents ? centsToInput(d.bonusCents) : '');
+            setReason(d?.bonusReason ?? '');
           }}>
             {days.map((d) => <option key={`${d.client}|${d.date}`} value={`${d.client}|${d.date}`}>
               {f.date(d.date, { weekday: 'short', day: 'numeric', month: 'short' })} · {clientName(d.client)}{d.route ? ` · ${d.route}` : ''}{d.bonusCents ? ` · ${t('pa.hasBonus', { amount: f.money(d.bonusCents) })}` : ''}
             </option>)}
           </SelectField>
           <TextField label={t('pa.bonusAmount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} hint={t('pa.bonusHint')} error={cents === undefined ? t('error.invalid_amount') : undefined} />
+          <fieldset className="pa-reasons">
+            <legend>{t('pa.reasonLabel')}</legend>
+            <div className="pdt-presets">
+              {BONUS_REASONS.map((k) => {
+                const label = t(k);
+                return <button key={k} type="button" className={reason === label ? 'chip on' : 'chip'} aria-pressed={reason === label} onClick={() => setReason(reason === label ? '' : label)}>{label}</button>;
+              })}
+            </div>
+            <TextField label={t('pa.reasonOther')} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+          </fieldset>
           {locked > 0 && <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('pa.lockedDaysNote')}</p>}
         </div>
       )}

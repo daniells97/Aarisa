@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { useT, type MessageKey } from '~/i18n';
-import { approve, getRun, markPaid, removePayment, reopen, setEarlier } from '~/server/payroll-fns';
+import { approve, getPaymentStatement, getRun, markPaid, removePayment, reopen, setEarlier } from '~/server/payroll-fns';
+import { PaymentPeople, MarkAllPaid } from '~/ui/PaymentPeople';
 import { deductFromRun, getRunLoans, undoDeduction } from '~/server/ledger-fns';
 import { CheckField, TextField, parseAmount } from '~/ui';
 import { Button, Dialog, Figures, Icon, PageHead, Panel, Pill, WarningDiamond, buttonClass, useFormat, useToast } from '~/ui';
@@ -13,7 +14,9 @@ type Run = Awaited<ReturnType<typeof getRun>>;
 export const Route = createFileRoute('/_app/payroll/$runId')({
   loader: async ({ params }) => {
     const [run, loans] = await Promise.all([getRun({ data: { runId: params.runId } }), getRunLoans({ data: { runId: params.runId } })]);
-    return { ...run, loans };
+    // An approved payment shows everything it paid, person by person (Dec 16 2026).
+    const statement = run.status === 'approved' || run.status === 'paid' ? await getPaymentStatement({ data: { runId: params.runId } }) : null;
+    return { ...run, loans, statement };
   },
   component: RunPage,
 });
@@ -58,7 +61,7 @@ function RunPage() {
           <div className="row" style={{ alignItems: 'flex-start' }}>
             {run.canExport && (
               <a className={buttonClass()} href={`/payroll-export/${run.runId}`} download>
-                <Icon name="download" width={18} height={18} />{t(frozen ? 'pay.export' : 'pay.exportDraft')}
+                <Icon name="download" width={18} height={18} />{t(frozen ? 'pp.excel' : 'pay.exportDraft')}
               </a>
             )}
             {run.canDelete && <Button onClick={async () => {
@@ -67,8 +70,8 @@ function RunPage() {
               toast(t('pm.deleted'));
               await navigate({ to: '/payroll', search: { show: 'payments' } });
             }}>{t('pm.delete')}</Button>}
-            {run.canReopen && <Button onClick={() => act(() => reopen({ data: { runId: run.runId } }), 'pay.reopened')}>{t('pay.reopen')}</Button>}
-            {run.canMarkPaid && <Button onClick={() => act(() => markPaid({ data: { runId: run.runId } }), 'pay.markedPaid')}>{t('pay.markPaid')}</Button>}
+            {run.canReopen && <Button onClick={() => act(() => reopen({ data: { runId: run.runId } }), 'pay.reopened')}>{t('pa.edit')}</Button>}
+            {run.canMarkPaid && run.statement && <MarkAllPaid run={run} people={run.statement.people} />}
             {!frozen && !run.legacy && (
               <Button id="approve" variant="primary" onClick={() => setApproving(true)} disabledReason={approveReason}>
                 {t('pay.review')}
@@ -79,15 +82,12 @@ function RunPage() {
       />
       {run.payment && <PaymentDays run={run} />}
       {run.legacy && <p className="notice notice-info" style={{ margin: 0 }}>{t('pm.legacy')}</p>}
-      {frozen && (
-        <p className="notice notice-info" style={{ margin: 0 }}>
-          {t('pay.lockedNote')} {run.canReopen && t('pay.reopenWhileUnpaid')}
-        </p>
-      )}
+      {frozen && run.status === 'paid' && <p className="notice notice-info" style={{ margin: 0 }}>{t('pay.lockedNote')}</p>}
       {frozen && run.liveDiffersCents !== 0 && (
         <p className="notice" role="alert" style={{ margin: 0 }}><WarningDiamond size={22} />{t('pay.liveDiffers', { amount: f.money(run.liveDiffersCents) })}</p>
       )}
       {noRate && <p className="notice" style={{ margin: 0 }}><WarningDiamond size={22} />{t('pay.noRateNote', { client: opName(run.operation) })}</p>}
+      {run.statement ? <PaymentPeople run={run} statement={run.statement} /> : <>
       <Panel>
         <Figures items={[
           { label: t('pay.drivers'), value: f.number(run.totals.drivers) },
@@ -129,7 +129,8 @@ function RunPage() {
           </table>
         </div>
       </Panel>
-      {run.loans.loans.length > 0 && <RunLoans runId={run.runId} data={run.loans} frozen={frozen} />}
+      </>}
+      {!run.statement && run.loans.loans.length > 0 && <RunLoans runId={run.runId} data={run.loans} frozen={frozen} />}
       {approving && <ApproveDialog run={run} range={range} onClose={() => setApproving(false)} />}
     </>
   );

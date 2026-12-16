@@ -5,7 +5,9 @@ import { importHovership } from './hovership';
 import { loadPayrollDetail } from './payroll-detail';
 import { approvePayDates, editPayment, setDayBonus } from './pay-dates';
 import { addLoan } from './driver-ledger';
-import { markRunPaid } from './payroll';
+import { loadRun, markLinePaid, markRunPaid, unmarkLinePaid } from './payroll';
+import { paymentStatement } from './payment-statement';
+import { paymentWorkbook } from './payment-xlsx';
 
 describe('payroll by driver (server)', () => {
   it('splits each person by days not approved, approved and paid; totals add up; one client or all', () =>
@@ -93,11 +95,12 @@ describe('payroll by driver (server)', () => {
       expect(res.payCents).toBe(cents);
       const after = await loadPayrollDetail(tx, owner, range);
       const pa = after.people.find((p) => p.key === a!.key)!;
-      expect(pa.days.find((x) => x.date === dayA.date)!.state).toBe('paid');
+      expect(pa.days.find((x) => x.date === dayA.date)!.state).toBe('in_payment');
       expect(after.people.find((p) => p.key === b!.key)!.days.every((x) => x.state === 'not_approved')).toBe(true);
       // Paying it again is refused; the rest of the dates can still be paid the usual way, without paying it twice.
       await expect(approvePayDates(tx, owner, { ...range, expectedCents: cents, deductions: [], items })).rejects.toMatchObject({ code: 'dates_already_paid' });
       await markRunPaid(tx, owner, res.runId);
+      expect((await loadPayrollDetail(tx, owner, range)).people.find((p) => p.key === a!.key)!.days.find((x) => x.date === dayA.date)!.state).toBe('paid');
       // Another person's day that same date is still open to changes (only person A is paid there).
       if (b!.days.some((x) => x.date === dayA.date) && b!.driverId) await setDayBonus(tx, owner, { operation: 'hovership', date: dayA.date, driverId: b!.driverId, bonusCents: 1_00 });
       const rest = await loadPayrollDetail(tx, owner, range);
@@ -105,8 +108,52 @@ describe('payroll by driver (server)', () => {
       const res2 = await approvePayDates(tx, owner, { ...range, expectedCents: unpaid, deductions: [] });
       expect(res2.payCents).toBe(unpaid);
       const end = await loadPayrollDetail(tx, owner, range);
-      expect(end.totals.notApprovedCents + end.totals.approvedCents).toBe(0);
-      expect(end.totals.paidCents).toBe(end.totals.grossCents);
+      expect(end.totals.notApprovedCents).toBe(0);
+      expect(end.people.every((p) => p.days.every((x) => x.state === 'in_payment' || x.state === 'paid'))).toBe(true);
+      expect(end.payments[0]!.unpaidCents).toBe(0);
+    }));
+
+  it('marks a payment paid person by person, with how; it closes with the last one and can\'t be edited once someone is paid', () =>
+    withRollback(async (tx) => {
+      await clearHovership(tx);
+      await importHovership(tx, actorAs('owner'), { fileName: 'f.csv', text: HOVERSHIP_CSV });
+      const [u] = await tx.insert(users).values({ zitadelSub: 'test:pd-lines', name: 'Owner L', email: 'pl@test', role: 'owner' }).returning();
+      const owner = actorAs('owner', u!.id);
+      const range = { from: '2026-06-15', to: '2026-06-21', operation: 'hovership' };
+      const d = await loadPayrollDetail(tx, owner, range);
+      const debtor = d.people.find((p) => p.driverId && p.grossCents > 30_00)!;
+      const loan = await addLoan(tx, owner, { driverId: debtor.driverId!, kind: 'loan', amountCents: 80_00, givenOn: '2026-06-10', note: null });
+      const res = await approvePayDates(tx, owner, { ...range, expectedCents: d.payments[0]!.unpaidCents, deductions: [{ loanId: loan.id, amountCents: 30_00 }] });
+      const run = await loadRun(tx, owner, res.runId);
+      // The statement explains every amount: earned − loans taken back = net, and it adds up to the payment.
+      const st = await paymentStatement(tx, owner, res.runId);
+      for (const p of st.people) expect(p.earnedCents - p.loansCents).toBe(p.netCents);
+      expect(st.people.reduce((s, p) => s + p.netCents, 0)).toBe(res.payCents);
+      const sd = st.people.find((p) => p.key === debtor.key)!;
+      expect(sd.repayments[0]).toMatchObject({ beforeCents: 80_00, takenCents: 30_00, afterCents: 50_00 });
+      expect(sd.lines.every((l) => l.pieces * l.rateCents === l.payCents)).toBe(true);
+      const wb = paymentWorkbook(st, 'es');
+      expect(wb.file.length).toBeGreaterThan(1000);
+      const toPay = run.lines.filter((l) => !l.paid);
+      expect(toPay.length).toBeGreaterThan(1);
+      const [first, ...rest] = toPay;
+      await markLinePaid(tx, owner, { runId: res.runId, driverId: first!.driverId, contractorId: first!.contractorId, method: 'zelle', reference: 'ZX1' });
+      await expect(markLinePaid(tx, owner, { runId: res.runId, driverId: first!.driverId, contractorId: first!.contractorId, method: 'cash' })).rejects.toMatchObject({ code: 'already_paid' });
+      const mid = await loadRun(tx, owner, res.runId);
+      expect(mid.status).toBe('approved');
+      expect(mid.lines.find((l) => l.key === first!.key)!.paid).toMatchObject({ method: 'zelle', reference: 'ZX1', by: 'Owner L' });
+      expect(mid.canReopen).toBe(false);
+      await expect(editPayment(tx, owner, res.runId)).rejects.toMatchObject({ code: 'some_paid' });
+      const dd = await loadPayrollDetail(tx, owner, range);
+      expect(dd.people.find((p) => p.key === first!.key)!.state).toBe('paid');
+      expect(dd.payments[0]!.done[0]).toMatchObject({ paidLines: run.lines.length - rest.length });
+      // A mistake can be taken back while the payment isn't closed.
+      await unmarkLinePaid(tx, owner, { runId: res.runId, driverId: first!.driverId, contractorId: first!.contractorId });
+      expect((await loadRun(tx, owner, res.runId)).canReopen).toBe(true);
+      for (const l of toPay) await markLinePaid(tx, owner, { runId: res.runId, driverId: l.driverId, contractorId: l.contractorId, method: 'transfer' });
+      const end = await loadRun(tx, owner, res.runId);
+      expect(end.status).toBe('paid');
+      await expect(unmarkLinePaid(tx, owner, { runId: res.runId, driverId: first!.driverId, contractorId: first!.contractorId })).rejects.toMatchObject({ code: 'period_locked' });
     }));
 
   it('every role that sees payroll can read it; it shows driver pay only', () =>

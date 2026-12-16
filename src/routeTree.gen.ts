@@ -27,6 +27,7 @@ import { Route as AuthDevRouteImport } from './routes/auth/dev'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthLogoutRouteImport } from './routes/auth/logout'
 import { Route as PayrollExportRunIdRouteImport } from './routes/payroll-export.$runId'
+import { Route as ReceiptRunIdRouteImport } from './routes/receipt.$runId'
 import { Route as AppExtraJobsIndexRouteImport } from './routes/_app/extra-jobs/index'
 import { Route as AppExtraJobsNewRouteImport } from './routes/_app/extra-jobs/new'
 import { Route as AppHovershipIndexRouteImport } from './routes/_app/hovership/index'
@@ -141,6 +142,11 @@ const AuthLogoutRoute = AuthLogoutRouteImport.update({
 const PayrollExportRunIdRoute = PayrollExportRunIdRouteImport.update({
   id: '/payroll-export/$runId',
   path: '/payroll-export/$runId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReceiptRunIdRoute = ReceiptRunIdRouteImport.update({
+  id: '/receipt/$runId',
+  path: '/receipt/$runId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppExtraJobsIndexRoute = AppExtraJobsIndexRouteImport.update({
@@ -299,6 +305,7 @@ export interface FileRoutesByFullPath {
   '/auth/login': typeof AuthLoginRoute
   '/auth/logout': typeof AuthLogoutRoute
   '/payroll-export/$runId': typeof PayrollExportRunIdRoute
+  '/receipt/$runId': typeof ReceiptRunIdRoute
   '/extra-jobs/new': typeof AppExtraJobsNewRoute
   '/hovership/today': typeof AppHovershipTodayRoute
   '/payroll/$runId': typeof AppPayrollRunIdRoute
@@ -343,6 +350,7 @@ export interface FileRoutesByTo {
   '/auth/login': typeof AuthLoginRoute
   '/auth/logout': typeof AuthLogoutRoute
   '/payroll-export/$runId': typeof PayrollExportRunIdRoute
+  '/receipt/$runId': typeof ReceiptRunIdRoute
   '/': typeof AppIndexRoute
   '/extra-jobs/new': typeof AppExtraJobsNewRoute
   '/hovership/today': typeof AppHovershipTodayRoute
@@ -390,6 +398,7 @@ export interface FileRoutesById {
   '/auth/login': typeof AuthLoginRoute
   '/auth/logout': typeof AuthLogoutRoute
   '/payroll-export/$runId': typeof PayrollExportRunIdRoute
+  '/receipt/$runId': typeof ReceiptRunIdRoute
   '/_app/': typeof AppIndexRoute
   '/_app/extra-jobs/new': typeof AppExtraJobsNewRoute
   '/_app/hovership/today': typeof AppHovershipTodayRoute
@@ -438,6 +447,7 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/logout'
     | '/payroll-export/$runId'
+    | '/receipt/$runId'
     | '/extra-jobs/new'
     | '/hovership/today'
     | '/payroll/$runId'
@@ -482,6 +492,7 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/logout'
     | '/payroll-export/$runId'
+    | '/receipt/$runId'
     | '/'
     | '/extra-jobs/new'
     | '/hovership/today'
@@ -528,6 +539,7 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/logout'
     | '/payroll-export/$runId'
+    | '/receipt/$runId'
     | '/_app/'
     | '/_app/extra-jobs/new'
     | '/_app/hovership/today'
@@ -569,6 +581,7 @@ export interface RootRouteChildren {
   AuthLoginRoute: typeof AuthLoginRoute
   AuthLogoutRoute: typeof AuthLogoutRoute
   PayrollExportRunIdRoute: typeof PayrollExportRunIdRoute
+  ReceiptRunIdRoute: typeof ReceiptRunIdRoute
   ApiIntegrationsContextRoute: typeof ApiIntegrationsContextRoute
   ApiIntegrationsDailyChangesRoute: typeof ApiIntegrationsDailyChangesRoute
   ApiIntegrationsExtraJobDraftsRoute: typeof ApiIntegrationsExtraJobDraftsRoute
@@ -706,6 +719,13 @@ declare module '@tanstack/react-router' {
       path: '/payroll-export/$runId'
       fullPath: '/payroll-export/$runId'
       preLoaderRoute: typeof PayrollExportRunIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/receipt/$runId': {
+      id: '/receipt/$runId'
+      path: '/receipt/$runId'
+      fullPath: '/receipt/$runId'
+      preLoaderRoute: typeof ReceiptRunIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/extra-jobs/': {
@@ -961,6 +981,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthLoginRoute: AuthLoginRoute,
   AuthLogoutRoute: AuthLogoutRoute,
   PayrollExportRunIdRoute: PayrollExportRunIdRoute,
+  ReceiptRunIdRoute: ReceiptRunIdRoute,
   ApiIntegrationsContextRoute: ApiIntegrationsContextRoute,
   ApiIntegrationsDailyChangesRoute: ApiIntegrationsDailyChangesRoute,
   ApiIntegrationsExtraJobDraftsRoute: ApiIntegrationsExtraJobDraftsRoute,

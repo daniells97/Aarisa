@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
 import { approvedDays, executionView, exceptions, otherRevenues, payAdjustments, payPeriods, payrollLines, payrollRuns, users, workRecords, workView } from '~/db/schema';
 import { addDays, todayLA } from '~/domain/dates';
@@ -9,7 +9,7 @@ import { periodFor } from '~/domain/periods';
 import { assertCan, type Actor } from './actor';
 import { audit, type AuditEntry } from './audit';
 import { RuleError } from './errors';
-import { adjustmentsByExecution } from './adjustments';
+import { adjustmentsByExecution, bonusReasonsByExecution } from './adjustments';
 import { getOperation, listOperations, type Operation } from './ops';
 import { counts, valuationContext } from './valuation';
 import { payeeIdOf, payeeIdsByKey, payeeRefs } from './executions';
@@ -74,6 +74,7 @@ export async function workItems(tx: Tx, op: Operation, from: string, to: string,
     .filter((e) => e.payeeId && inDates(e.date) && (!opts.driverId || e.payeeDriverId === opts.driverId));
   const records = (await tx.select().from(workView).where(and(eq(workView.operationId, op.id), gte(workView.date, from), lte(workView.date, to)))).filter((w) => inDates(w.date));
   const adjustments = await adjustmentsByExecution(tx, executions.map((e) => e.id));
+  const reasons = await bonusReasonsByExecution(tx, executions.map((e) => e.id));
   const workOf = new Map<string, (typeof records)[number][]>();
   for (const w of records) workOf.set(w.executionId, [...(workOf.get(w.executionId) ?? []), w]);
 
@@ -106,7 +107,7 @@ export async function workItems(tx: Tx, op: Operation, from: string, to: string,
       snapshots.push({ record: w, values: { clientRateCents: r.clientCents, driverRateCents: r.driverCents, driverPayCents: w.pieces * r.driverCents, revenueCents: earned } });
     }
     const c = counts(ctx, work.map((w) => ({ serviceTypeId: w.serviceTypeId, tierId: w.tierId, quantity: w.pieces })));
-    items.push({ ...payee, executionId: e.id, routeId: e.routeId, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, payCents: pay + bonus, revenueCents: revenue, missingRate: missing, ...(missing ? { missingRates } : {}), ...(revenueUnknown ? { revenueUnknown } : {}) });
+    items.push({ ...payee, executionId: e.id, routeId: e.routeId, date: e.date, packages: c.packages, stops: c.stops, bonusCents: bonus, bonusReason: bonus ? reasons.get(e.id) ?? null : null, payCents: pay + bonus, revenueCents: revenue, missingRate: missing, ...(missing ? { missingRates } : {}), ...(revenueUnknown ? { revenueUnknown } : {}) });
   }
   return { items, snapshots };
 }
@@ -210,7 +211,13 @@ async function payeeInfo(tx: Tx, keys: string[]) {
   return map;
 }
 
-export interface RunLineView { key: string; driverId: string | null; contractorId: string | null; contractor: boolean; name: string; code: string; routeDays: number; extraJobs: number; packages: number; stops: number; bonusCents: number; payCents: number; marginCents: number | null }
+export interface RunLineView {
+  key: string; driverId: string | null; contractorId: string | null; contractor: boolean; name: string; code: string; routeDays: number; extraJobs: number; packages: number; stops: number; bonusCents: number; payCents: number; marginCents: number | null;
+  /** Loan repayments taken in this payment (negative) and corrections paid in it; earned = pay − those. */
+  loansCents: number; correctionsCents: number;
+  /** Paid driver by driver (Dec 16 2026). */
+  paid: { at: string; method: string | null; reference: string | null; by: string | null } | null;
+}
 
 const EMPTY_WARNINGS = { newPayees: [] as string[], negativeDays: [] as { payee: string; date: string; marginCents: number }[] };
 
@@ -221,11 +228,30 @@ export async function loadRun(tx: Tx, actor: Actor, runId: string, now = new Dat
   const frozen = frozenStatus(run);
   // Runs from before payments are history: only what was stored at approval.
   const live = payment ? await computePayment(tx, op, period, run) : null;
+  const refsAll = await payeeRefs(tx);
+  const keyOfPayee = (id: string) => { const r = refsAll.get(id); return r ? payeeKey(r) : ''; };
+  // Per person: loan repayments and late corrections on this payment, and whether (and how) they were paid.
+  const adjs = await tx.select({ payeeId: payAdjustments.payeeId, amount: payAdjustments.amountCents, loanId: payAdjustments.loanId, late: payAdjustments.late })
+    .from(payAdjustments).where(and(eq(payAdjustments.payPeriodId, period.id), eq(payAdjustments.status, 'confirmed')));
+  const loansOf = new Map<string, number>(), correctionsOf = new Map<string, number>();
+  for (const a of adjs) {
+    const m = a.loanId ? loansOf : correctionsOf;
+    m.set(keyOfPayee(a.payeeId), (m.get(keyOfPayee(a.payeeId)) ?? 0) + Number(a.amount));
+  }
+  const storedLines = run ? await tx.select().from(payrollLines).where(eq(payrollLines.runId, run.id)) : [];
+  const paidOf = new Map(storedLines.map((l) => [keyOfPayee(l.payeeId), l]));
+  const payers = [...new Set(storedLines.map((l) => l.paidBy).filter((x): x is string => !!x))];
+  const userName = new Map(payers.length ? (await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, payers))).map((u) => [u.id, u.name]) : []);
 
   const view = (l: { driverId: string | null; contractorId: string | null; routeDays: number; extraJobs?: number; packages: number; stops: number; bonusCents: number; payCents: number; marginCents: number }, info: Awaited<ReturnType<typeof payeeInfo>>): RunLineView => {
     const key = payeeKey(l);
     const p = info.get(key);
-    return { key, driverId: l.driverId, contractorId: l.contractorId, contractor: !!l.contractorId, name: p?.name ?? '', code: p?.code ?? '', routeDays: l.routeDays, extraJobs: l.extraJobs ?? 0, packages: l.packages, stops: l.stops, bonusCents: l.bonusCents, payCents: l.payCents, marginCents: l.marginCents };
+    const paid = paidOf.get(key);
+    return {
+      key, driverId: l.driverId, contractorId: l.contractorId, contractor: !!l.contractorId, name: p?.name ?? '', code: p?.code ?? '', routeDays: l.routeDays, extraJobs: l.extraJobs ?? 0, packages: l.packages, stops: l.stops, bonusCents: l.bonusCents, payCents: l.payCents, marginCents: l.marginCents,
+      loansCents: loansOf.get(key) ?? 0, correctionsCents: correctionsOf.get(key) ?? 0,
+      paid: paid?.paidAt ? { at: paid.paidAt.toISOString(), method: paid.paidMethod, reference: paid.paidReference, by: paid.paidBy ? userName.get(paid.paidBy) ?? null : null } : null,
+    };
   };
   let lines: RunLineView[];
   let totals: PayrollTotals;
@@ -267,8 +293,10 @@ export async function loadRun(tx: Tx, actor: Actor, runId: string, now = new Dat
     reopenableUntil: run?.reopenableUntil?.toISOString() ?? null,
     canApprove: owner && payment && (status === 'ready' || (status === 'reopened' && !!live?.ready)),
     // Decided Dec 9 2026 (client): an approved payment can be reopened while it isn't marked paid (no 24-hour limit).
-    canReopen: can(actor.role, 'payroll.reopen') && payment && status === 'approved',
+    canReopen: can(actor.role, 'payroll.reopen') && payment && status === 'approved' && !storedLines.some((l) => l.paidAt && l.paidMethod !== 'nothing'),
     canMarkPaid: owner && status === 'approved',
+    canEditPaid: owner && status === 'approved',
+    paidCount: lines.filter((l) => l.paid).length,
     canExport: can(actor.role, 'payroll.export'),
     blockers: frozen || !live ? [] : live.blockers,
     // Revenue and profit only when known: no made-up $0 revenue while what the client pays isn't (Dec 14 2026).
@@ -384,6 +412,12 @@ export async function approveRun(tx: Tx, actor: Actor, runId: string, expectedPa
       runId: run!.id, payeeId: payeeOf.get(payeeKey(l))!, routeDays: l.routeDays, extraJobs: l.extraJobs, pieces: l.packages, stops: l.stops, bonusCents: l.bonusCents, payCents: l.payCents, marginCents: l.marginCents,
     }))).returning();
     for (const l of inserted) log('payroll_lines', l.id, 'insert', null, l);
+    // Nothing to transfer (all of it went to loans): that person is paid already (Dec 16 2026).
+    const nothing = inserted.filter((l) => Number(l.payCents) <= 0);
+    if (nothing.length) {
+      const done = await tx.update(payrollLines).set({ paidAt: now, paidMethod: 'nothing', paidBy: actor.userId }).where(inArray(payrollLines.id, nothing.map((l) => l.id))).returning();
+      for (const l of done) log('payroll_lines', l.id, 'update', nothing.find((x) => x.id === l.id), l);
+    }
   }
 
   // The days: each one is paid by this payment only.
@@ -434,6 +468,10 @@ export async function reopenRun(tx: Tx, actor: Actor, runId: string, now = new D
   assertCan(actor, 'payroll.reopen');
   const { run, payment } = await resolve(tx, runId);
   if (!run || run.status !== 'approved' || !payment) throw new RuleError('not_approved');
+  // Someone already got their money: their amount can't change any more (Dec 16 2026).
+  const paidLines = await tx.select({ id: payrollLines.id }).from(payrollLines)
+    .where(and(eq(payrollLines.runId, run.id), isNotNull(payrollLines.paidAt), ne(payrollLines.paidMethod, 'nothing')));
+  if (paidLines.length) throw new RuleError('some_paid');
   const [after] = await tx.update(payrollRuns).set({ status: 'reopened' }).where(eq(payrollRuns.id, run.id)).returning();
   const released = await tx.update(approvedDays).set({ payrollRunId: null }).where(eq(approvedDays.payrollRunId, run.id)).returning();
   await audit(tx, [
@@ -480,13 +518,57 @@ export async function deletePayment(tx: Tx, actor: Actor, runId: string, now = n
   await audit(tx, trail);
 }
 
-export async function markRunPaid(tx: Tx, actor: Actor, runId: string, now = new Date()) {
-  assertCan(actor, 'payroll.approve');
-  const { run } = await resolve(tx, runId);
-  if (!run || run.status !== 'approved') throw new RuleError('not_approved');
+export const PAY_METHODS = ['zelle', 'transfer', 'cash', 'check', 'other'] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+
+/** Closes the payment once every person on it is paid. */
+async function closeIfAllPaid(tx: Tx, actor: Actor, run: Run, now: Date) {
+  const lines = await tx.select({ paidAt: payrollLines.paidAt }).from(payrollLines).where(eq(payrollLines.runId, run.id));
+  if (lines.some((l) => !l.paidAt)) return run;
   const [after] = await tx.update(payrollRuns).set({ status: 'paid', paidAt: now }).where(eq(payrollRuns.id, run.id)).returning();
   await audit(tx, { table: 'payroll_runs', recordId: run.id, action: 'update', before: run, after, userId: actor.userId, source: actor.source });
   return after!;
+}
+
+/** "Mark all as paid": everyone not paid yet is paid now, the same way; the payment is closed. */
+export async function markRunPaid(tx: Tx, actor: Actor, runId: string, now = new Date(), how: { method?: PayMethod | null; reference?: string | null } = {}) {
+  assertCan(actor, 'payroll.approve');
+  const { run } = await resolve(tx, runId);
+  if (!run || run.status !== 'approved') throw new RuleError('not_approved');
+  const open = await tx.select().from(payrollLines).where(and(eq(payrollLines.runId, run.id), isNull(payrollLines.paidAt)));
+  if (open.length) {
+    const done = await tx.update(payrollLines).set({ paidAt: now, paidMethod: how.method ?? null, paidReference: how.reference?.trim() || null, paidBy: actor.userId })
+      .where(inArray(payrollLines.id, open.map((l) => l.id))).returning();
+    await audit(tx, done.map((l) => ({ table: 'payroll_lines', recordId: l.id, action: 'update' as const, before: open.find((x) => x.id === l.id), after: l, userId: actor.userId, source: actor.source })));
+  }
+  return closeIfAllPaid(tx, actor, run, now);
+}
+
+/** One person of an approved payment is paid (Dec 16 2026), with how; the payment closes when it's the last one. */
+export async function markLinePaid(tx: Tx, actor: Actor, input: { runId: string; driverId?: string | null; contractorId?: string | null; method: PayMethod; reference?: string | null }, now = new Date()) {
+  assertCan(actor, 'payroll.approve');
+  const { run } = await resolve(tx, input.runId);
+  if (!run || run.status !== 'approved') throw new RuleError('not_approved');
+  const payeeId = await payeeIdOf(tx, { driverId: input.driverId ?? null, contractorId: input.contractorId ?? null });
+  const [line] = await tx.select().from(payrollLines).where(and(eq(payrollLines.runId, run.id), eq(payrollLines.payeeId, payeeId ?? '00000000-0000-0000-0000-000000000000')));
+  if (!line) throw new RuleError('not_found');
+  if (line.paidAt) throw new RuleError('already_paid');
+  const [after] = await tx.update(payrollLines).set({ paidAt: now, paidMethod: input.method, paidReference: input.reference?.trim() || null, paidBy: actor.userId }).where(eq(payrollLines.id, line.id)).returning();
+  await audit(tx, { table: 'payroll_lines', recordId: line.id, action: 'update', before: line, after, userId: actor.userId, source: actor.source });
+  const r = await closeIfAllPaid(tx, actor, run, now);
+  return { status: r.status };
+}
+
+/** Takes back "paid" on one person, while the payment isn't closed (a mistake). */
+export async function unmarkLinePaid(tx: Tx, actor: Actor, input: { runId: string; driverId?: string | null; contractorId?: string | null }) {
+  assertCan(actor, 'payroll.approve');
+  const { run } = await resolve(tx, input.runId);
+  if (!run || run.status !== 'approved') throw new RuleError('period_locked');
+  const payeeId = await payeeIdOf(tx, { driverId: input.driverId ?? null, contractorId: input.contractorId ?? null });
+  const [line] = await tx.select().from(payrollLines).where(and(eq(payrollLines.runId, run.id), eq(payrollLines.payeeId, payeeId ?? '00000000-0000-0000-0000-000000000000')));
+  if (!line?.paidAt || line.paidMethod === 'nothing') throw new RuleError('not_found');
+  const [after] = await tx.update(payrollLines).set({ paidAt: null, paidMethod: null, paidReference: null, paidBy: null }).where(eq(payrollLines.id, line.id)).returning();
+  await audit(tx, { table: 'payroll_lines', recordId: line.id, action: 'update', before: line, after, userId: actor.userId, source: actor.source });
 }
 
 export async function exportRun(tx: Tx, actor: Actor, runId: string) {

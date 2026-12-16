@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLocale, useT, type MessageKey } from '~/i18n';
 import { addDays, todayLA, weekStart } from '~/domain/dates';
@@ -11,14 +11,15 @@ import { WarningDiamond } from './WarningDiamond';
 import { serviceLabel } from './service-label';
 import { useFormat } from './format';
 import { useClientName } from './ClientNames';
+import { PayrollTable } from './PayrollTable';
 import { MissingRates, PaymentsPanel, PersonActions, PickBar, PickBox, PickProvider, PickToggle, unitKey, unitsOf, usePick } from './PayrollActions';
 
 type Detail = Awaited<ReturnType<typeof getPayrollDetail>>;
 type Person = Detail['people'][number];
-type State = 'not_approved' | 'approved' | 'paid';
+type State = 'not_approved' | 'approved' | 'in_payment' | 'paid';
 
-const STATE_TONE: Record<State, PillTone> = { not_approved: 'waiting', approved: 'warn', paid: 'ok' };
-const STATE_KEY: Record<State, MessageKey> = { not_approved: 'pdt.st.not_approved', approved: 'pdt.st.approved', paid: 'pdt.st.paid' };
+const STATE_TONE: Record<State, PillTone> = { not_approved: 'waiting', approved: 'warn', in_payment: 'warn', paid: 'ok' };
+const STATE_KEY: Record<State, MessageKey> = { not_approved: 'pdt.st.not_approved', approved: 'pdt.st.approved', in_payment: 'pdt.st.in_payment', paid: 'pdt.st.paid' };
 
 const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
 const monthEnd = (d: string) => addDays(monthStart(addDays(monthStart(d), 32)), -1);
@@ -46,6 +47,14 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   const navigate = useNavigate();
   const clientName = useClientName();
   const [q, setQ] = useState('');
+  const [showDetail, setShowDetail] = useState(false);
+  // Table on a wide screen, list on a phone; the choice is remembered (Dec 16 2026).
+  const [view, setViewState] = useState<'list' | 'table'>('list');
+  useEffect(() => {
+    const saved = window.localStorage.getItem('aarisa.payrollView');
+    setViewState(saved === 'list' || saved === 'table' ? saved : window.matchMedia('(min-width: 900px)').matches ? 'table' : 'list');
+  }, []);
+  const setView = (v: 'list' | 'table') => { setViewState(v); window.localStorage.setItem('aarisa.payrollView', v); };
   const go = (s: { from?: string; to?: string; client?: string }) =>
     void navigate({ to: '/payroll', search: (prev: Record<string, unknown>) => ({ ...prev, ...s }) as never });
   const today = todayLA();
@@ -61,49 +70,46 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   return (
     <PickProvider data={data}>
     <div className="pdt-layout">
-      {/* On a phone the filters stay in sight, compact (client request, Dec 9 2026: folded, they weren't seen). */}
-      <aside className="pdt-side" aria-label={t('pdt.filters')}>
-        <Panel id="pdt-filters" title={t('pdt.filters')}>
-          <div className="panel-body stack pdt-filters" style={{ gap: 16 }}>
-            <fieldset className="pdt-group">
-              <legend>{t('pdt.dates')}</legend>
-              <div className="pdt-presets">
-                {presets(today).map((p) => {
-                  const on = p.from === data.from && p.to === data.to;
-                  return <button key={p.key} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
-                })}
-              </div>
-              <div className="pdt-dates">
-                <label className="field"><span>{t('pdt.from')}</span>
-                  <input className="input" type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
-                <label className="field"><span>{t('pdt.to')}</span>
-                  <input className="input" type="date" value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
-              </div>
-            </fieldset>
-            <fieldset className="pdt-group">
-              <legend>{t('pdt.client')}</legend>
-              <div className="pdt-clients">
-                {[{ code: 'all', name: t('pdt.allClients') }, ...operations].map((o) => (
-                  <label key={o.code} className={client === o.code ? 'pdt-radio on' : 'pdt-radio'}>
-                    <input type="radio" name="pdt-client" checked={client === o.code} onChange={() => go({ client: o.code === 'all' ? undefined : o.code })} />
-                    <span>{o.code === 'all' ? o.name : clientName(o.code)}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <label className="field"><span>{t('pdt.search')}</span>
-              <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('pdt.searchHint')} /></label>
+      {/* Filters on one bar on top, scrolling away with the page (client request, Dec 16 2026: the side column took room). */}
+      <section className="pdt-bar" aria-label={t('pdt.filters')}>
+        <div className="pdt-bar-row">
+          <div className="pdt-presets" role="group" aria-label={t('pdt.dates')}>
+            {presets(today).map((p) => {
+              const on = p.from === data.from && p.to === data.to;
+              return <button key={p.key} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
+            })}
           </div>
-        </Panel>
-      </aside>
+          <div className="pdt-dates">
+            <label className="field"><span>{t('pdt.from')}</span>
+              <input className="input" type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
+            <label className="field"><span>{t('pdt.to')}</span>
+              <input className="input" type="date" value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
+          </div>
+        </div>
+        <div className="pdt-bar-row">
+          <fieldset className="pdt-clients">
+            <legend className="visually-hidden">{t('pdt.client')}</legend>
+            {[{ code: 'all', name: t('pdt.allClients') }, ...operations].map((o) => (
+              <label key={o.code} className={client === o.code ? 'pdt-radio on' : 'pdt-radio'}>
+                <input type="radio" name="pdt-client" checked={client === o.code} onChange={() => go({ client: o.code === 'all' ? undefined : o.code })} />
+                <span>{o.code === 'all' ? o.name : clientName(o.code)}</span>
+              </label>
+            ))}
+          </fieldset>
+          <label className="field pdt-search"><span className="visually-hidden">{t('pdt.search')}</span>
+            <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('pdt.searchHint')} aria-label={t('pdt.search')} /></label>
+        </div>
+      </section>
 
       <div className="pdt-main stack" style={{ gap: 16 }}>
-        <Panel id="pdt-summary" title={t('pdt.summary', { range })} aside={data.canExport &&
-          <a className={buttonClass('secondary', 'sm')} download
+        <Panel id="pdt-summary" title={t('pdt.summary', { range })} aside={<span className="row" style={{ gap: 8 }}>
+          <button type="button" className={buttonClass('secondary', 'sm')} aria-expanded={showDetail} onClick={() => setShowDetail((v) => !v)}>{t(showDetail ? 'kpi.hide' : 'kpi.detail')}</button>
+          {data.canExport && <a className={buttonClass('secondary', 'sm')} download
             href={`/payroll-detail-export?${new URLSearchParams({ from: data.from, to: data.to, ...(client !== 'all' ? { client } : {}) })}`}>
             {t('px.download')}
-          </a>}>
-          <SummaryBlocks data={data} only={only} onOnly={(k) => setOnly(k)} />
+          </a>}</span>}>
+          <KpiRow data={data} />
+          {showDetail && <SummaryBlocks data={data} only={only} onOnly={(k) => setOnly(k)} />}
           {T.missingRateDays > 0 && (
             <div className="notice pdt-missing" role="note" style={{ margin: '0 20px 16px' }}><WarningDiamond size={18} />
               <div className="stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
@@ -113,17 +119,24 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
           )}
         </Panel>
 
+        <UnpaidNotice data={data} />
         <PaymentsPanel data={data} />
 
         <Panel id="pdt-people" title={t('pdt.people', { count: shown.length })}
           aside={<span className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             {only && <button type="button" className="chip on" onClick={() => setOnly(null)} aria-label={t('pdt.showAll')}>{t(`pdt.only.${only}`)} ✕</button>}
+            <span className="seg" role="group" aria-label={t('view.label')}>
+              <button type="button" aria-pressed={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>{t('view.list')}</button>
+              <button type="button" aria-pressed={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>{t('view.table')}</button>
+            </span>
             <PickToggle data={data} />
           </span>}>
           {shown.length === 0
             ? <p className="panel-body muted" style={{ margin: 0 }}>{t(q || only ? 'pdt.noMatch' : 'pdt.none')}</p>
-            : <ul className="pdt-list">{shown.map((p) => <PersonRow key={p.key} p={p} data={data} many={data.clients.length > 1} />)}</ul>}
-          {shown.length > 0 && (
+            : view === 'table'
+              ? <PayrollTable people={shown} data={data} many={data.clients.length > 1} />
+              : <ul className="pdt-list">{shown.map((p) => <PersonRow key={p.key} p={p} data={data} many={data.clients.length > 1} />)}</ul>}
+          {shown.length > 0 && view === 'list' && (
             <div className="pdt-total">
               <span>{t('pdt.totalOf', { count: shown.length })}</span>
               <strong className="num">{f.money(shown.reduce((s, p) => s + p.netCents, 0))}</strong>
@@ -137,6 +150,59 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   );
 }
 
+
+/** The main figures in one compact row (client request, Dec 16 2026); "See detail" opens the breakdown. */
+function KpiRow({ data }: { data: Detail }) {
+  const t = useT();
+  const f = useFormat();
+  const T = data.totals;
+  const m = data.money;
+  const tiles: { key: string; label: string; value: string; sub?: string; tone?: 'neg' }[] = [
+    { key: 'earned', label: t('kpi.earned'), value: f.money(T.grossCents), sub: t('kpi.earnedSub', { people: f.number(T.people), days: f.number(T.routeDays) }) },
+    { key: 'paid', label: t('kpi.paid'), value: f.money(T.paidCents) },
+    { key: 'toPay', label: t('kpi.toPay'), value: f.money(T.approvedCents + T.notApprovedCents), sub: t('kpi.toPaySub', { approved: f.money(T.approvedCents), not: f.money(T.notApprovedCents) }) },
+    { key: 'loans', label: t('kpi.loans'), value: f.money(T.repaidCents ? -T.repaidCents : 0), sub: T.owedCents ? t('kpi.owed', { amount: f.money(T.owedCents) }) : undefined },
+    { key: 'net', label: t('kpi.net'), value: f.money(T.netCents), tone: T.netCents < 0 ? 'neg' : undefined },
+  ];
+  if (m) tiles.push(m.hasKnown
+    ? { key: 'profit', label: t('kpi.profit'), value: f.money(m.profitCents), tone: m.profitCents < 0 ? 'neg' : undefined, sub: m.revenueCents > 0 ? t('pdt.m.margin', { pct: Math.round((m.profitCents / m.revenueCents) * 100) }) : undefined }
+    : { key: 'profit', label: t('kpi.profit'), value: t('sb.noData') });
+  return (
+    <dl className="kpi-row">
+      {tiles.map((x) => (
+        <div key={x.key} className="kpi">
+          <dt>{x.label}</dt>
+          <dd className={x.tone === 'neg' ? 'num neg' : 'num'}>{x.value}</dd>
+          {x.sub && <dd className="kpi-sub">{x.sub}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Payments approved and not marked paid yet, so the money isn't forgotten (Dec 16 2026). */
+function UnpaidNotice({ data }: { data: Detail }) {
+  const t = useT();
+  const f = useFormat();
+  const clientName = useClientName();
+  const open = data.payments.flatMap((p) => p.done.filter((d) => d.status === 'approved').map((d) => ({ ...d, operation: p.operation })));
+  if (!open.length) return null;
+  const short = (d: string) => f.date(d, { day: 'numeric', month: 'short' });
+  return (
+    <div className="notice unpaid-notice" role="note"><WarningDiamond size={18} />
+      <div className="stack" style={{ gap: 6, flex: 1, minWidth: 0 }}>
+        <strong>{t(open.length === 1 ? 'up.titleOne' : 'up.title', { count: open.length })}</strong>
+        {open.map((d) => (
+          <span key={d.runId} className="unpaid-line">
+            <span>{clientName(d.operation)} · {short(d.start)} – {short(d.end)} · <span className="num">{f.money(d.payCents)}</span>
+              {d.lines > 0 && <span className="muted"> · {t('up.progress', { paid: f.number(d.paidLines), total: f.number(d.lines) })}</span>}</span>
+            <Link className={buttonClass('secondary', 'sm')} to="/payroll/$runId" params={{ runId: d.runId }}>{t('up.go')}</Link>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 type Detail_ = 'bonus' | 'extra' | 'loans';
 
