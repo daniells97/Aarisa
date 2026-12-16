@@ -4,6 +4,7 @@ import { useLocale, useT, type MessageKey } from '~/i18n';
 import { addDays, todayLA, weekStart } from '~/domain/dates';
 import type { getPayrollDetail } from '~/server/payroll-fns';
 import { Panel } from './Panel';
+import { Icon } from './icons';
 import { buttonClass } from './Button';
 import { Pill, type PillTone } from './Pill';
 import { RoutePlate } from './RoutePlate';
@@ -71,32 +72,43 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
     <PickProvider data={data}>
     <div className="pdt-layout">
       {/* Filters on one bar on top, scrolling away with the page (client request, Dec 16 2026: the side column took room). */}
+      {/* Filters in three groups on one white bar (Dec 16 2026): period, client, driver. Same behavior as before. */}
       <section className="pdt-bar" aria-label={t('pdt.filters')}>
-        <div className="pdt-bar-row">
-          <div className="pdt-dates">
-            <label className="pdt-date"><span>{t('pdt.from')}</span>
-              <input className="input" type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
-            <span className="pdt-dash" aria-hidden="true">–</span>
-            <label className="pdt-date"><span>{t('pdt.to')}</span>
-              <input className="input" type="date" value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
+        <div className="fb-group fb-period">
+          <span className="fb-label" id="fb-period">{t('fb.period')}</span>
+          <div className="fb-period-row">
+            <div className="pdt-dates">
+              <label className="pdt-date"><span>{t('pdt.from')}</span>
+                <input className="input" type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
+              <span className="pdt-dash" aria-hidden="true">–</span>
+              <label className="pdt-date"><span>{t('pdt.to')}</span>
+                <input className="input" type="date" value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
+            </div>
+            <div className="fb-quick" role="group" aria-labelledby="fb-period">
+              {presets(today).map((p) => {
+                const on = p.from === data.from && p.to === data.to;
+                return <button key={p.key} type="button" className={on ? 'fb-chip on' : 'fb-chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
+              })}
+            </div>
           </div>
-          <div className="pdt-presets" role="group" aria-label={t('pdt.dates')}>
-            {presets(today).map((p) => {
-              const on = p.from === data.from && p.to === data.to;
-              return <button key={p.key} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
-            })}
-          </div>
-          <fieldset className="pdt-clients">
-            <legend className="visually-hidden">{t('pdt.client')}</legend>
+        </div>
+        <fieldset className="fb-group fb-client">
+          <legend className="fb-label">{t('pdt.client')}</legend>
+          <div className="fb-seg">
             {[{ code: 'all', name: t('pdt.allClients') }, ...operations].map((o) => (
-              <label key={o.code} className={client === o.code ? 'pdt-radio on' : 'pdt-radio'}>
+              <label key={o.code} className={client === o.code ? 'fb-seg-item on' : 'fb-seg-item'}>
                 <input type="radio" name="pdt-client" checked={client === o.code} onChange={() => go({ client: o.code === 'all' ? undefined : o.code })} />
                 <span>{o.code === 'all' ? o.name : clientName(o.code)}</span>
               </label>
             ))}
-          </fieldset>
-          <label className="field pdt-search"><span className="visually-hidden">{t('pdt.search')}</span>
-            <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('pdt.searchHint')} aria-label={t('pdt.search')} /></label>
+          </div>
+        </fieldset>
+        <div className="fb-group fb-driver">
+          <label className="fb-label" htmlFor="fb-search">{t('fb.driver')}</label>
+          <div className="fb-search">
+            <Icon name="search" width={18} height={18} aria-hidden="true" />
+            <input id="fb-search" className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('fb.searchHint')} />
+          </div>
         </div>
       </section>
 
