@@ -981,3 +981,16 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
   .pdt-person.picking > .pdt-head { padding-left: 4px; }
   .pa-pick-hint { padding: 12px 16px; }
 }
+
+/* The bar of what is picked, fixed at the bottom while choosing (Dec 16 2026). */
+.pick-bar { position: sticky; bottom: 12px; z-index: 20; display: grid; gap: 8px; padding: 12px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 -6px 20px rgb(0 0 0 / 0.08); }
+.pick-bar-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pick-bar-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.pick-bar-amount { font-size: 20px; }
+@media (max-width: 899px) {
+  .pick-bar { bottom: calc(var(--tabbar-h) + 8px); padding: 12px 16px; }
+  .pick-bar-row .btn { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .pick-bar-row .btn { flex: 1 0 100%; }
+}

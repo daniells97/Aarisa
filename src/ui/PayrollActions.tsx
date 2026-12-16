@@ -130,23 +130,12 @@ export function PaymentsPanel({ data }: { data: Detail }) {
   const [approving, setApproving] = useState<Payment | null>(null);
   const [editing, setEditing] = useState<Payment['done'][number] | null>(null);
   const [paying, setPaying] = useState<Payment['done'][number] | null>(null);
-  const [payingPicked, setPayingPicked] = useState<{ payment: Payment; picked: Picked } | null>(null);
   const pick = usePick();
   const short = (d: string) => f.date(d, { day: 'numeric', month: 'short' });
   const range = (a: string, b: string) => (a === b ? short(a) : `${short(a)} – ${short(b)}`);
   if (!data.payments.length) return null;
-  const units = data.people.flatMap(unitsOf).filter((u) => pick.keys.has(u.key));
-  const pickedOf = (op: string): Picked => {
-    const mine = units.filter((u) => u.client === op);
-    return { items: mine.map((u) => ({ date: u.date, payeeId: u.payeeId })), cents: mine.reduce((s, u) => s + u.cents, 0),
-      days: new Set(mine.map((u) => u.date)).size, people: new Set(mine.map((u) => u.payeeId)).size };
-  };
-  const canPick = data.owner && data.payments.some((p) => p.unpaidDays > 0);
   return (
-    <Panel id="pay-dates" title={t('pa.title')} aside={canPick && (pick.on
-      ? <Button size="sm" onClick={pick.stop}>{t('pick.stop')}</Button>
-      : <Button size="sm" onClick={pick.start}>{t('pick.start')}</Button>)}>
-      {pick.on && <p className="pa-pick-hint">{t('pick.hint')}</p>}
+    <Panel id="pay-dates" title={t('pa.title')}>
       <ul className="pa-list">
         {data.payments.map((p) => {
           // A payment reopened for other dates: finish it first (approving here would move it).
@@ -173,16 +162,6 @@ export function PaymentsPanel({ data }: { data: Detail }) {
                 {p.unpaidDays > 0 && !pick.on && <span className="pa-amount num">{f.money(p.unpaidCents)}</span>}
                 {p.unpaidDays > 0 && data.owner && !why && !pick.on && <Button variant="primary" onClick={() => setApproving(p)}>{t('pa.approve')}</Button>}
               </div>
-              {pick.on && p.unpaidDays > 0 && (() => {
-                const pk = pickedOf(p.operation);
-                return (
-                  <div className="pa-row pa-picked">
-                    <span className="pa-what"><span className="sub">{pk.items.length ? t('pick.line', { days: f.number(pk.items.length), people: f.number(pk.people) }) : t('pick.none')}</span></span>
-                    {pk.items.length > 0 && <span className="pa-amount num">{f.money(pk.cents)}</span>}
-                    <Button variant="primary" disabled={!pk.items.length || !!otherOpen} onClick={() => setPayingPicked({ payment: p, picked: pk })}>{t('pick.pay')}</Button>
-                  </div>
-                );
-              })()}
               {p.unpaidDays > 0 && why && (
                 <div className="pa-why"><WarningDiamond size={16} /><span>{why.text}</span>{why.link}
                   {'rates' in why && <MissingRates data={data} operation={p.operation} />}
@@ -209,10 +188,59 @@ export function PaymentsPanel({ data }: { data: Detail }) {
         })}
       </ul>
       {approving && <ApproveDialog data={data} payment={approving} onClose={() => setApproving(null)} />}
-      {payingPicked && <ApproveDialog data={data} payment={payingPicked.payment} picked={payingPicked.picked} onClose={() => setPayingPicked(null)} />}
       {editing && <EditDialog run={editing} onClose={() => setEditing(null)} />}
       {paying && <PaidDialog run={paying} onClose={() => setPaying(null)} />}
     </Panel>
+  );
+}
+
+/** "Choose what to pay", on the people list where the checkboxes are (client request, Dec 16 2026). */
+export function PickToggle({ data }: { data: Detail }) {
+  const t = useT();
+  const pick = usePick();
+  if (!data.owner || !data.payments.some((p) => p.unpaidDays > 0)) return null;
+  return pick.on
+    ? <Button size="sm" onClick={pick.stop}>{t('pick.stop')}</Button>
+    : <Button size="sm" onClick={pick.start}>{t('pick.start')}</Button>;
+}
+
+/** While choosing: a bar fixed at the bottom with what is picked and "Pay what's picked", per client. */
+export function PickBar({ data }: { data: Detail }) {
+  const t = useT();
+  const f = useFormat();
+  const clientName = useClientName();
+  const pick = usePick();
+  const [paying, setPaying] = useState<{ payment: Payment; picked: Picked } | null>(null);
+  if (!pick.on) return null;
+  const units = data.people.flatMap(unitsOf).filter((u) => pick.keys.has(u.key));
+  const clients = data.payments.filter((p) => units.some((u) => u.client === p.operation));
+  const pickedOf = (op: string): Picked => {
+    const mine = units.filter((u) => u.client === op);
+    return { items: mine.map((u) => ({ date: u.date, payeeId: u.payeeId })), cents: mine.reduce((s, u) => s + u.cents, 0),
+      days: new Set(mine.map((u) => u.date)).size, people: new Set(mine.map((u) => u.payeeId)).size };
+  };
+  return (
+    <div className="pick-bar" role="region" aria-label={t('pick.start')}>
+      {!clients.length && (
+        <div className="pick-bar-row">
+          <span className="pick-bar-what muted">{t('pick.hint')}</span>
+        </div>
+      )}
+      {clients.map((p) => {
+        const pk = pickedOf(p.operation);
+        return (
+          <div key={p.operation} className="pick-bar-row">
+            <span className="pick-bar-what">
+              {data.payments.length > 1 && <strong>{clientName(p.operation)}</strong>}
+              <span>{t('pick.line', { days: f.number(pk.items.length), people: f.number(pk.people) })}</span>
+            </span>
+            <strong className="pick-bar-amount num">{f.money(pk.cents)}</strong>
+            <Button variant="primary" onClick={() => setPaying({ payment: p, picked: pk })}>{t('pick.pay')}</Button>
+          </div>
+        );
+      })}
+      {paying && <ApproveDialog data={data} payment={paying.payment} picked={paying.picked} onClose={() => setPaying(null)} />}
+    </div>
   );
 }
 

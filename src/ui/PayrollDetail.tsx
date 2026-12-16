@@ -11,7 +11,7 @@ import { WarningDiamond } from './WarningDiamond';
 import { serviceLabel } from './service-label';
 import { useFormat } from './format';
 import { useClientName } from './ClientNames';
-import { MissingRates, PaymentsPanel, PersonActions, PickBox, PickProvider, unitKey, unitsOf, usePick } from './PayrollActions';
+import { MissingRates, PaymentsPanel, PersonActions, PickBar, PickBox, PickProvider, PickToggle, unitKey, unitsOf, usePick } from './PayrollActions';
 
 type Detail = Awaited<ReturnType<typeof getPayrollDetail>>;
 type Person = Detail['people'][number];
@@ -116,7 +116,10 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
         <PaymentsPanel data={data} />
 
         <Panel id="pdt-people" title={t('pdt.people', { count: shown.length })}
-          aside={only && <button type="button" className="chip on" onClick={() => setOnly(null)} aria-label={t('pdt.showAll')}>{t(`pdt.only.${only}`)} ✕</button>}>
+          aside={<span className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {only && <button type="button" className="chip on" onClick={() => setOnly(null)} aria-label={t('pdt.showAll')}>{t(`pdt.only.${only}`)} ✕</button>}
+            <PickToggle data={data} />
+          </span>}>
           {shown.length === 0
             ? <p className="panel-body muted" style={{ margin: 0 }}>{t(q || only ? 'pdt.noMatch' : 'pdt.none')}</p>
             : <ul className="pdt-list">{shown.map((p) => <PersonRow key={p.key} p={p} data={data} many={data.clients.length > 1} />)}</ul>}
@@ -127,6 +130,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
             </div>
           )}
         </Panel>
+        <PickBar data={data} />
       </div>
     </div>
     </PickProvider>
