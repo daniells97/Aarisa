@@ -1977,7 +1977,7 @@ export const es: Record<MessageKey, string> = {
   "pa.readyBody": "Se aprueban {days} días listos de {people} personas. Quedan fuera {left}, que se aprueban después.",
   "fb.period": "Periodo",
   "fb.driver": "Conductor",
-  "fb.searchHint": "Buscar conductor por nombre",
+  "fb.searchHint": "Conductor…",
   "pp.excel": "Descargar Excel completo",
   "pp.left": "Falta pagar",
   "pp.show": "Mostrar",

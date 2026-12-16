@@ -1975,7 +1975,7 @@ export const en = {
   "pa.readyBody": "Approves {days} ready days of {people} people. {left} stay out and are approved later.",
   "fb.period": "Period",
   "fb.driver": "Driver",
-  "fb.searchHint": "Search a driver by name",
+  "fb.searchHint": "Driver…",
   "pp.excel": "Download full Excel",
   "pp.left": "Left to pay",
   "pp.show": "Show",

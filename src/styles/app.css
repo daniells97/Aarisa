@@ -1297,3 +1297,55 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .fb-status { grid-column: 1; grid-row: 2; border-left: 0 !important; }
 .fb-driver { grid-column: 2; grid-row: 2; border-left: 1px solid var(--line-soft) !important; padding-left: 18px; }
 @media (max-width: 899px) { .fb-client, .fb-driver { border-left: 0 !important; } .fb-driver { padding-left: 16px; } }
+
+/* Filter bar, SaaS style, second pass (Dec 16 2026): one white bar, two compact rows, inline labels.
+   Picked = soft blue with dark blue text; the rest white with a thin border. */
+.fx { display: grid; gap: 10px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 2px rgb(15 23 42 / 4%); }
+.fx-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+.fx-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.fx-label { font-size: 13px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+.fx-row > .fx-label { margin-right: -8px; }
+.fx-dates { display: inline-flex; align-items: center; gap: 6px; }
+.fx-dash { color: var(--ink-3); font-size: 13px; }
+.fx-input { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 400 14px var(--font); }
+.fx-input:hover { border-color: var(--control); }
+.fx-input:focus-visible { outline: var(--focus); outline-offset: 1px; border-color: var(--brand); }
+.fx-date .fx-input { width: 138px; }
+.fx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fx-chip { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink-2); font: 500 13.5px var(--font); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s; }
+.fx-chip:hover { border-color: var(--control); color: var(--ink); background: var(--row-hover); }
+.fx-chip.on { background: var(--brand-tint); border-color: color-mix(in srgb, var(--brand) 35%, transparent); color: var(--brand); font-weight: 600; }
+.fx-chip:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.fx-search { position: relative; margin-left: auto; flex: 0 1 280px; min-width: 200px; }
+.fx-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+.fx-search .fx-input { width: 100%; padding-left: 32px; }
+@media (max-width: 899px) {
+  .fx { padding: 12px; gap: 12px; }
+  .fx-row { gap: 10px 14px; }
+  .fx-row > .fx-label { flex-basis: 100%; margin: 0 0 -4px; }
+  .fx-dates { flex: 1 1 100%; }
+  .fx-date { flex: 1; }
+  .fx-date .fx-input { width: 100%; height: 42px; font-size: 16px; }
+  .fx-group { flex: 1 1 100%; }
+  .fx-group .fx-label { flex-basis: 100%; margin-bottom: -4px; }
+  .fx-chip { height: 38px; }
+  .fx-search { flex: 1 1 100%; margin-left: 0; }
+  .fx-search .fx-input { height: 42px; font-size: 16px; }
+}
+.fb-mini-wrap { margin-bottom: -20px; }
+.fx-row { gap: 8px 16px; }
+.fx-chip { height: 30px; padding: 0 10px; font-size: 13px; }
+.fx-date .fx-input { width: 132px; height: 32px; font-size: 13.5px; }
+.fx-search { flex: 1 1 180px; min-width: 170px; max-width: 300px; }
+.fx-search .fx-input { height: 32px; font-size: 13.5px; }
+@media (max-width: 899px) {
+  .fx-chip { height: 38px; padding: 0 12px; font-size: 14px; }
+  .fx-date .fx-input { width: 100%; height: 42px; font-size: 16px; }
+  .fx-search { max-width: none; }
+  .fx-search .fx-input { height: 42px; font-size: 16px; }
+}
+.fx-search { flex: 1 1 150px; min-width: 140px; }
+.pdt-layout > .fx { margin-top: -20px; }
+.fx-search { min-width: 120px; }
+@media (max-width: 899px) { .fx-chips { gap: 5px; } .fx-chip { height: 36px; padding: 0 9px; font-size: 13.5px; } }
+.fx-search { flex-basis: 120px; }

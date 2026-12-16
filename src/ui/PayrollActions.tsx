@@ -339,10 +339,6 @@ function ApproveDialog({ data, payment, picked, onClose }: { data: Detail; payme
                   <div className="pa-owe-head">
                     <span><strong>{p.name}</strong>
                       <span className="sub">{t('pa.earnsOwes', { earns: f.money(earnedOf(p)), owes: f.money(loansOf(p).reduce((s, l) => s + balanceOf(l), 0)) })}</span></span>
-                    <span className="pa-owe-quick">
-                      <button type="button" className="chip" onClick={() => setAmounts((a) => ({ ...a, ...Object.fromEntries(suggest(p)) }))}>{t('pa.all')}</button>
-                      <button type="button" className="chip" onClick={() => setAmounts((a) => ({ ...a, ...Object.fromEntries(loansOf(p).map((l) => [l.id, ''])) }))}>{t('pa.none')}</button>
-                    </span>
                   </div>
                   {loansOf(p).map((l) => {
                     const err = errorOf(l);

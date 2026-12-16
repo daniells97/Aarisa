@@ -88,8 +88,6 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   return (
     <PickProvider data={data}>
     <div className="pdt-layout">
-      {/* Filters on one bar on top, scrolling away with the page (client request, Dec 16 2026: the side column took room). */}
-      {/* Filters in three groups on one white bar (Dec 16 2026): period, client, driver. Same behavior as before. */}
       <div className="fb-mini-wrap" aria-hidden={!barGone}>
         {barGone && (
           <div className="fb-mini">
@@ -101,52 +99,48 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
           </div>
         )}
       </div>
-      <section className="pdt-bar" ref={barRef} aria-label={t('pdt.filters')}>
-        <div className="fb-group fb-period">
-          <span className="fb-label" id="fb-period">{t('fb.period')}</span>
-          <div className="fb-period-row">
-            <div className="pdt-dates">
-              <label className="pdt-date"><span>{t('pdt.from')}</span>
-                <input className="input" type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
-              <span className="pdt-dash" aria-hidden="true">–</span>
-              <label className="pdt-date"><span>{t('pdt.to')}</span>
-                <input className="input" type="date" value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
-            </div>
-            <div className="fb-quick" role="group" aria-labelledby="fb-period">
-              {presets(today).map((p) => {
-                const on = p.from === data.from && p.to === data.to;
-                return <button key={p.key} type="button" className={on ? 'fb-chip on' : 'fb-chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
-              })}
-            </div>
+      {/* Filter bar (Dec 16 2026, second pass): two compact rows, inline labels, soft blue for what's picked.
+          Row 1: period (dates and quick dates). Row 2: client, status and driver search. Same behavior. */}
+      <section className="fx" ref={barRef} aria-label={t('pdt.filters')}>
+        <div className="fx-row">
+          <span className="fx-label" id="fx-period">{t('fb.period')}</span>
+          <div className="fx-dates">
+            <label className="fx-date"><span className="visually-hidden">{t('pdt.from')}</span>
+              <input className="fx-input" type="date" aria-label={t('pdt.from')} value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
+            <span className="fx-dash" aria-hidden="true">→</span>
+            <label className="fx-date"><span className="visually-hidden">{t('pdt.to')}</span>
+              <input className="fx-input" type="date" aria-label={t('pdt.to')} value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
+          </div>
+          <div className="fx-chips" role="group" aria-labelledby="fx-period">
+            {presets(today).map((p) => {
+              const on = p.from === data.from && p.to === data.to;
+              return <button key={p.key} type="button" className={on ? 'fx-chip on' : 'fx-chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
+            })}
           </div>
         </div>
-        <fieldset className="fb-group fb-client">
-          <legend className="fb-label">{t('pdt.client')}</legend>
-          <div className="fb-seg">
-            {[{ code: 'all', name: t('pdt.allClients') }, ...operations].map((o) => (
-              <label key={o.code} className={client === o.code ? 'fb-seg-item on' : 'fb-seg-item'}>
-                <input type="radio" name="pdt-client" checked={client === o.code} onChange={() => go({ client: o.code === 'all' ? undefined : o.code })} />
-                <span>{o.code === 'all' ? o.name : clientName(o.code)}</span>
-              </label>
-            ))}
+        <div className="fx-row">
+          <div className="fx-group" role="radiogroup" aria-labelledby="fx-client">
+            <span className="fx-label" id="fx-client">{t('pdt.client')}</span>
+            <div className="fx-chips">
+              {[{ code: 'all', name: t('pdt.allClients') }, ...operations].map((o) => (
+                <button key={o.code} type="button" role="radio" aria-checked={client === o.code} className={client === o.code ? 'fx-chip on' : 'fx-chip'}
+                  onClick={() => go({ client: o.code === 'all' ? undefined : o.code })}>{o.code === 'all' ? o.name : clientName(o.code)}</button>
+              ))}
+            </div>
           </div>
-        </fieldset>
-        <fieldset className="fb-group fb-status">
-          <legend className="fb-label">{t('fb.status')}</legend>
-          <div className="fb-seg">
-            {STATUSES.map((k) => (
-              <label key={k} className={status === k ? 'fb-seg-item on' : 'fb-seg-item'}>
-                <input type="radio" name="pdt-status" checked={status === k} onChange={() => setStatus(k)} />
-                <span>{t(`fb.st.${k}`)}</span>
-              </label>
-            ))}
+          <div className="fx-group" role="radiogroup" aria-labelledby="fx-status">
+            <span className="fx-label" id="fx-status">{t('fb.status')}</span>
+            <div className="fx-chips">
+              {STATUSES.map((k) => (
+                <button key={k} type="button" role="radio" aria-checked={status === k} className={status === k ? 'fx-chip on' : 'fx-chip'} onClick={() => setStatus(k)}>{t(`fb.st.${k}`)}</button>
+              ))}
+            </div>
           </div>
-        </fieldset>
-        <div className="fb-group fb-driver">
-          <label className="fb-label" htmlFor="fb-search">{t('fb.driver')}</label>
-          <div className="fb-search">
-            <Icon name="search" width={18} height={18} aria-hidden="true" />
-            <input id="fb-search" className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('fb.searchHint')} />
+          <div className="fx-search">
+            <Icon name="search" width={16} height={16} aria-hidden="true" />
+            {/* The drivers of these dates show as you type (native list, no new dependency). */}
+            <input className="fx-input" type="search" list="fx-drivers" aria-label={t('fb.driver')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('fb.searchHint')} />
+            <datalist id="fx-drivers">{data.people.map((p) => <option key={p.key} value={p.name} />)}</datalist>
           </div>
         </div>
       </section>
