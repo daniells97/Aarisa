@@ -5,6 +5,7 @@ import { HOVERSHIP_CSV, actorAs, clearHovership, withRollback, driverWithCode, p
 import { ForbiddenError } from './actor';
 import { approveDays, unapproveDays } from './approvals';
 import { importHovership, loadHovershipWeek, setBonus } from './hovership';
+import { addHovershipPerson } from './hovership-day';
 import { approveRun, createPayment, deletePayment, exportRun, listRuns, loadRun, markRunPaid, reopenRun, setIncludesEarlier } from './payroll';
 
 const HS = 'hovership';
@@ -101,8 +102,12 @@ describe('payments: pay what is approved (server)', () => {
       const run = await loadRun(tx, owner, runId);
       expect(run.paidDays.count).toBe(5);
       expect(run.payment!.notApproved).toEqual(['2026-06-13', '2026-06-14']);
-      // A day without the client's report can't be approved, so a payment can't take it.
+      // A day someone worked without the client's report can't be approved, so a payment can't take it; days nobody
+      // worked don't need a report (Dec 16 2026).
+      const d = await driverWithCode(tx, 'DUB061');
+      await addHovershipPerson(tx, owner, { driverId: d.id, date: '2026-07-14' });
       await expect(approveDays(tx, owner, { operation: HS, from: '2026-07-13', to: '2026-07-19' })).rejects.toMatchObject({ code: 'missing_report' });
+      expect(await approveDays(tx, owner, { operation: HS, from: '2026-07-20', to: '2026-07-26' })).toEqual({ approved: 7 });
     }));
 
   it('reopen is owner only, any time while not marked paid (Dec 9 2026), audited; its days can be fixed and paid again', () =>

@@ -34,7 +34,7 @@ export async function approvedDates(tx: Tx, operationId: string, from: string, t
   return new Set(rows.map((r) => r.date));
 }
 
-/** What approving the dates needs: no open differences and the client's report for every day. */
+/** What approving the dates needs: no open differences and the client's report for every day with work. */
 async function blockersFor(tx: Tx, op: Awaited<ReturnType<typeof getOperation>>, dates: string[]) {
   const from = dates[0]!, to = dates.at(-1)!;
   const [open] = await tx.select({ n: sql<number>`count(*)::int` }).from(exceptions)
@@ -42,7 +42,11 @@ async function blockersFor(tx: Tx, op: Awaited<ReturnType<typeof getOperation>>,
   const imports = await tx.select({ start: reportImports.periodStart, end: reportImports.periodEnd }).from(reportImports)
     .where(and(eq(reportImports.operationId, op.id), lte(reportImports.periodStart, to), gte(reportImports.periodEnd, addDays(from, -6)), inArray(reportImports.status, ['done', 'partial'])));
   // Reports are weekly: one covers the whole weeks of its dates (a Sunday without deliveries isn't in the file).
-  const missingReport = dates.filter((d) => !imports.some((i) => i.start && i.end && weekStart(i.start) <= d && addDays(weekStart(i.end), 6) >= d));
+  // Only a day with work needs it (someone on the day's list, or work recorded): a day nobody worked has nothing to
+  // check, so approving Nov 1 to 30 isn't held by empty weeks (client request, Dec 16 2026).
+  const worked = new Set((await tx.selectDistinct({ date: executionView.date }).from(executionView)
+    .where(and(eq(executionView.operationId, op.id), gte(executionView.date, from), lte(executionView.date, to), ne(executionView.status, 'off')))).map((r) => r.date));
+  const missingReport = dates.filter((d) => worked.has(d) && !imports.some((i) => i.start && i.end && weekStart(i.start) <= d && addDays(weekStart(i.end), 6) >= d));
   return { openExceptions: op.blocksPayrollOnExceptions ? open?.n ?? 0 : 0, missingReport };
 }
 
