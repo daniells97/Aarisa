@@ -73,20 +73,19 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
       {/* Filters on one bar on top, scrolling away with the page (client request, Dec 16 2026: the side column took room). */}
       <section className="pdt-bar" aria-label={t('pdt.filters')}>
         <div className="pdt-bar-row">
+          <div className="pdt-dates">
+            <label className="pdt-date"><span>{t('pdt.from')}</span>
+              <input className="input" type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
+            <span className="pdt-dash" aria-hidden="true">–</span>
+            <label className="pdt-date"><span>{t('pdt.to')}</span>
+              <input className="input" type="date" value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
+          </div>
           <div className="pdt-presets" role="group" aria-label={t('pdt.dates')}>
             {presets(today).map((p) => {
               const on = p.from === data.from && p.to === data.to;
               return <button key={p.key} type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={() => go({ from: p.from, to: p.to })}>{t(p.key)}</button>;
             })}
           </div>
-          <div className="pdt-dates">
-            <label className="field"><span>{t('pdt.from')}</span>
-              <input className="input" type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && go({ from: e.target.value })} /></label>
-            <label className="field"><span>{t('pdt.to')}</span>
-              <input className="input" type="date" value={data.to} min={data.from} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
-          </div>
-        </div>
-        <div className="pdt-bar-row">
           <fieldset className="pdt-clients">
             <legend className="visually-hidden">{t('pdt.client')}</legend>
             {[{ code: 'all', name: t('pdt.allClients') }, ...operations].map((o) => (
