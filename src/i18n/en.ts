@@ -499,7 +499,7 @@ export const en = {
   "hs.nextWeek": "Next week",
   "hs.upload": "Upload a report",
   "hs.uploadOther": "Upload a different file",
-  "hs.uploadYourself": "Upload it yourself",
+  "hs.uploadYourself": "Upload the report",
   "hs.toPayroll": "Go to payroll",
   "hs.locked": "Every day of this week is paid, so its records are locked.",
   "hs.fileHint": "CSV file exported from the Hovership report.",

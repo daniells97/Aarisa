@@ -104,7 +104,7 @@ function HovershipWeek() {
         lead={t('hs.lead', { range, which, period: f.date(week.period.start, { month: 'long', day: 'numeric' }) })}
         actions={
           <div className="row review-actions">
-            {uploadButton()}
+            {(week.importState || week.drivers.length > 0) && uploadButton()}
             <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} initial={week.approval} />
           </div>
         }

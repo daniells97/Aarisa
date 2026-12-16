@@ -501,7 +501,7 @@ export const es: Record<MessageKey, string> = {
   "hs.nextWeek": "Semana siguiente",
   "hs.upload": "Subir un reporte",
   "hs.uploadOther": "Subir otro archivo",
-  "hs.uploadYourself": "Súbelo tú",
+  "hs.uploadYourself": "Subir el reporte",
   "hs.toPayroll": "Ir a nómina",
   "hs.locked": "Todos los días de esta semana están pagados, así que sus registros están bloqueados.",
   "hs.fileHint": "Archivo CSV exportado del reporte de Hovership.",

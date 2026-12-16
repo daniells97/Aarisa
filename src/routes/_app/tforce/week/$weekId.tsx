@@ -99,7 +99,8 @@ function WeeklyCheck() {
       <PageHead stacked title={t('nav.reviews')} lead={hasReport ? t('wk.lead', { range, client: week.operation.name }) : t('wk.leadWaiting', { range, client: week.operation.name })}
         actions={
           <div className="row review-actions">
-            {upload()}
+            {/* Without the report its notice has the upload button: one button, not two (Dec 16 2026). */}
+            {hasReport && upload()}
             {hasReport && <ApproveDays operation={week.operation.code} from={week.week.start} to={addDays(week.week.start, 6)} version={week} initial={week.approval} />}
           </div>
         } />
