@@ -965,7 +965,8 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 
 /* Choosing what to pay (Dec 16 2026): a checkbox before each person and each of their days. */
 .pdt-person.picking { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: stretch; }
-.pdt-person.picking > .pick-box { align-self: center; justify-self: end; }
+.pdt-person.picking > .pick-box { align-self: stretch; justify-self: stretch; width: auto; height: auto; padding-left: 8px; }
+.pdt-person.picking:hover > .pick-box, .pdt-person.picking.open > .pick-box { background: var(--row-hover); }
 .pdt-person.picking > .pdt-head { padding-left: 8px; }
 .pdt-person.picking > .pdt-body { grid-column: 1 / -1; }
 .pick-box { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; cursor: pointer; }
