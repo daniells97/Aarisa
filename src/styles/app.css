@@ -1222,3 +1222,27 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
   .fb-driver { max-width: none; }
   .fb-chip { font-size: 14px; padding: 0 12px; }
 }
+/* Quick dates sit under the dates, smaller (Dec 16 2026). Period on the left; client and driver stacked on the right. */
+.fb-period-row { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 8px; }
+.fb-quick { gap: 5px; }
+.fb-chip { min-height: 28px; padding: 0 9px; font-size: 12.5px; }
+.pdt-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; }
+.fb-period { grid-column: 1; grid-row: 1 / span 2; max-width: 440px; }
+.fb-client { grid-column: 2; grid-row: 1; border-left: 1px solid var(--line-soft) !important; }
+.fb-driver { grid-column: 2; grid-row: 2; border-left: 1px solid var(--line-soft) !important; max-width: none; }
+.fb-driver .fb-search { max-width: 420px; }
+@media (min-width: 1500px) {
+  .pdt-bar { grid-template-columns: auto auto minmax(220px, 1fr); grid-template-rows: auto; }
+  .fb-period, .fb-client, .fb-driver { grid-column: auto; grid-row: auto; }
+}
+@media (max-width: 899px) {
+  .fb-period { max-width: none; }
+  .fb-period-row { align-items: stretch; }
+  .fb-client, .fb-driver { border-left: 0 !important; }
+  .fb-chip { min-height: 36px; font-size: 13.5px; padding: 0 11px; }
+}
+.fb-period { max-width: 500px; }
+.fb-quick { flex-wrap: nowrap; }
+@media (max-width: 899px) { .fb-period { max-width: none; } .fb-quick { flex-wrap: wrap; } .fb-chip { min-height: 34px; font-size: 13px; padding: 0 10px; } }
+.fb-chip { white-space: nowrap; }
+.fb-period { max-width: none; }
