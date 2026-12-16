@@ -64,6 +64,8 @@ export function PayrollTable({ people, data, many }: { people: Person[]; data: D
             <tr>
               {pick.on && <th scope="col" className="pick-col"><span className="visually-hidden">{t('pdt.c.pick')}</span></th>}
               <Th k="name" label={t('pt.driver')} />
+              {/* Status right after the name, so it's in sight without scrolling sideways (Dec 16 2026). */}
+              <Th k="state" label={t('pdt.c.state')} />
               {many && <th scope="col">{t('pdt.c.client')}</th>}
               <th scope="col">{t('pdt.c.route')}</th>
               <Th k="routeDays" label={t('pdt.c.days')} num />
@@ -76,7 +78,6 @@ export function PayrollTable({ people, data, many }: { people: Person[]; data: D
               <th scope="col" className="r">{t('pt.owes')}</th>
               <Th k="netCents" label={t('kpi.net')} num />
               {profit && <Th k="profitCents" label={t('kpi.profit')} num />}
-              <Th k="state" label={t('pdt.c.state')} />
             </tr>
           </thead>
           <tbody>
@@ -93,6 +94,7 @@ export function PayrollTable({ people, data, many }: { people: Person[]; data: D
                         <span><strong>{p.name}</strong>{p.contractor && <span className="sub">{t('pdt.contractor')}</span>}</span>
                       </button>
                     </th>
+                    <td><Pill tone={STATE_TONE[p.state]}>{t(STATE_KEY[p.state])}</Pill></td>
                     {many && <td>{p.clients.map(clientName).join(', ')}</td>}
                     <td className="pt-codes">{codes.slice(0, 2).map((r) => <RoutePlate key={`${r.client}${r.code}`} code={r.code} size="sm" />)}{codes.length > 2 && <span className="muted"> +{codes.length - 2}</span>}</td>
                     <td className="r num">{f.number(p.routeDays)}</td>
@@ -105,7 +107,6 @@ export function PayrollTable({ people, data, many }: { people: Person[]; data: D
                     <td className="r num">{p.loans?.owedCents ? f.money(p.loans.owedCents) : '–'}</td>
                     <td className={p.netCents < 0 ? 'r num strong neg' : 'r num strong'}>{f.money(p.netCents)}</td>
                     {profit && <td className={p.profitCents != null && p.profitCents < 0 ? 'r num neg' : 'r num'}>{p.profitCents != null ? f.money(p.profitCents) : '–'}</td>}
-                    <td><Pill tone={STATE_TONE[p.state]}>{t(STATE_KEY[p.state])}</Pill></td>
                   </tr>
                   {isOpen && (
                     <tr className="pt-detail-row">
@@ -120,6 +121,7 @@ export function PayrollTable({ people, data, many }: { people: Person[]; data: D
             <tr>
               {pick.on && <td />}
               <th scope="row">{t('pt.total', { count: f.number(rows.length) })}</th>
+              <td />
               {many && <td />}
               <td />
               <td className="r num">{f.number(sum('routeDays'))}</td>
@@ -132,7 +134,6 @@ export function PayrollTable({ people, data, many }: { people: Person[]; data: D
               <td className="r num">{f.money(rows.reduce((s, p) => s + (p.loans?.owedCents ?? 0), 0))}</td>
               <td className="r num strong">{f.money(sum('netCents'))}</td>
               {profit && <td className="r num">{rows.every((p) => p.profitCents != null) ? f.money(rows.reduce((s, p) => s + (p.profitCents ?? 0), 0)) : '–'}</td>}
-              <td />
             </tr>
           </tfoot>
         </table>
