@@ -181,7 +181,7 @@ function HovershipTodayPage() {
   const sharedNote = (r: Row) => r.shared.length > 0 && (
     <span className="shared-note">
       <WarningDiamond size={18} />
-      <span>{r.shared.map((s) => t('hd.sharedWith', { route: s.code, who: s.with.join(', ') })).join(' · ')}</span>
+      <span>{r.shared.length === 1 ? t('hd.sharedWithOne', { who: r.shared[0]!.with.join(', ') }) : r.shared.map((s) => t('hd.sharedWith', { route: s.code, who: s.with.join(', ') })).join(' · ')}</span>
     </span>
   );
 
@@ -243,8 +243,10 @@ function HovershipTodayPage() {
           <Button onClick={() => setSharing(null)}>{t('hd.shareNo')}</Button>
           <Button variant="primary" onClick={() => { const s = sharing!; setSharing(null); void saveRoutes(s.row, s.ids, true); }}>{t('hd.shareYes')}</Button>
         </>}>
-        <p style={{ marginTop: 0 }}>{t('hd.shareAsk', { route: sharing?.codes ?? '', who: sharing?.who ?? '', name: sharing?.row.name ?? '' })}</p>
-        <p className="muted" style={{ marginBottom: 0 }}>{t('hd.shareHint')}</p>
+        <div className="stack" style={{ gap: 10 }}>
+          <p style={{ margin: 0 }}>{t('hd.shareAsk', { route: sharing?.codes ?? '', who: sharing?.who ?? '', name: sharing?.row.name ?? '' })}</p>
+          <p className="muted" style={{ margin: 0 }}>{t('hd.shareHint')}</p>
+        </div>
       </Dialog>
       {sending && (
         <SendListDialog recipients={day.recipients} people={day.rows.length} withoutCode={0}
@@ -333,8 +335,10 @@ function HovershipTodayPage() {
                           <span className="cc-name">{r.name}</span>
                           <span className="cc-meta">
                             {r.code && <RoutePlate code={r.code} size="sm" />}
-                            {r.sortCodes.length > 0 && <span className="cc-routes">{r.sortCodes.map((x) => x.code).join(', ')}</span>}
-                            {r.shared.length > 0 && <Pill tone="warn">{t('hd.sharedPill')}</Pill>}
+                            {r.sortCodes.length > 0 && <span className="cc-routes">{r.sortCodes.map((x, i) => (
+                              <span key={x.id}>{i > 0 && ', '}{r.shared.some((s) => s.id === x.id)
+                                ? <span className="cc-shared" title={t('hd.sharedPill')}>{x.code} ⇄<span className="visually-hidden"> {t('hd.sharedPill')}</span></span> : x.code}</span>
+                            ))}</span>}
                           </span>
                           <Icon name="chevronDown" width={18} height={18} className="icon cc-chev" />
                         </button>

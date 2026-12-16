@@ -1325,6 +1325,7 @@ export const es: Record<MessageKey, string> = {
   "hd.shared": "{route} compartida hoy: {who}. Cuando llegue el reporte habrá que repartir sus piezas.",
   "hd.sharedWith": "{route} compartida con {who}",
   "hd.sharedPill": "Compartida",
+  "hd.sharedWithOne": "Compartida con {who}",
   "hd.shareTitle": "¿Comparten {route}?",
   "hd.shareAsk": "{route} ya la tiene {who} hoy. ¿{name} la comparte con {who}?",
   "hd.shareHint": "Si la comparten, queda marcada en los dos. Cuando llegue el reporte de Hovership habrá que repartir sus piezas entre ellos.",

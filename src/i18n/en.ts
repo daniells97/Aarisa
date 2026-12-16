@@ -1323,6 +1323,7 @@ export const en = {
   "hd.shared": "{route} shared today: {who}. When the report comes, its pieces need splitting.",
   "hd.sharedWith": "{route} shared with {who}",
   "hd.sharedPill": "Shared",
+  "hd.sharedWithOne": "Shared with {who}",
   "hd.shareTitle": "Do they share {route}?",
   "hd.shareAsk": "{who} already has {route} today. Does {name} share it with {who}?",
   "hd.shareHint": "If they share it, it is marked on both. When the Hovership report comes, its pieces need splitting between them.",

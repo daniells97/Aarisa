@@ -566,7 +566,8 @@ li.new-record { background: var(--brand-tint); display: flex; flex-direction: co
 .sort-chip.shared { background: linear-gradient(var(--brand-red) 0 4px, var(--amber) 4px); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--amber-ink); }
 .sort-chip.shared .sort-chip-x { color: var(--ink); }
 .sort-shared { margin-left: 5px; font-size: 15px; }
-.shared-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--amber-wash); border: 1px solid var(--amber); color: var(--amber-ink); font: 600 14px var(--font); }
+.cc-shared { background: var(--amber); color: var(--ink); border-radius: 4px; padding: 0 4px; font-weight: 700; }
+.shared-note { display: flex; width: fit-content; max-width: 100%; align-items: flex-start; gap: 6px; margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--amber-wash); border: 1px solid var(--amber); color: var(--amber-ink); font: 600 14px var(--font); }
 /* Still only a suggestion (the usual routes, not saved for the day): an outlined plate. */
 .sort-chip.suggested { background: var(--surface); color: var(--brand); border: 1.5px dashed var(--brand-mid); box-shadow: none; padding-top: 0; }
 .sort-chip.suggested .sort-chip-x { color: var(--brand); }
