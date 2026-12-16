@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLocale, useT, type MessageKey } from '~/i18n';
 import { addDays, todayLA, weekStart } from '~/domain/dates';
@@ -38,6 +38,10 @@ function presets(today: string) {
   ] as const;
 }
 
+const STATUSES = ['all', 'not_approved', 'to_pay', 'paid'] as const;
+type Status = (typeof STATUSES)[number];
+const STATUS_OF: Record<string, Status> = { not_approved: 'not_approved', approved: 'to_pay', in_payment: 'to_pay', paid: 'paid' };
+
 /**
  * Payroll by driver (client request, Dec 9 2026): on one side the dates and the client (or all clients); on the
  * other each person with their routes, days, extra jobs, bonuses, loans and where the money stands.
@@ -62,7 +66,20 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
   // Tapping Bonuses, Extra jobs, Loans taken back or Still owed shows only those people (client request, Dec 9 2026).
   const [only, setOnly] = useState<Only | null>(null);
   const byName = q.trim() ? data.people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) : data.people;
-  const shown = only ? byName.filter(ONLY[only]) : byName;
+  // Status filter (Dec 16 2026): people with at least one day or extra job in that step.
+  const [status, setStatus] = useState<Status>('all');
+  const inStatus = (p: Person) => status === 'all' || [...p.days, ...p.extras].some((x) => STATUS_OF[x.state] === status);
+  const shown = (only ? byName.filter(ONLY[only]) : byName).filter(inStatus);
+  // When the filters scroll away, a small bar stays on top with what's filtered (client request, Dec 16 2026).
+  const barRef = useRef<HTMLElement>(null);
+  const [barGone, setBarGone] = useState(false);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => setBarGone(!e!.isIntersecting && e!.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   const pick = (k: Only) => setOnly((v) => (v === k ? null : k));
   const T = data.totals;
   const range = data.from === data.to ? f.date(data.from, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
@@ -73,7 +90,18 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
     <div className="pdt-layout">
       {/* Filters on one bar on top, scrolling away with the page (client request, Dec 16 2026: the side column took room). */}
       {/* Filters in three groups on one white bar (Dec 16 2026): period, client, driver. Same behavior as before. */}
-      <section className="pdt-bar" aria-label={t('pdt.filters')}>
+      <div className="fb-mini-wrap" aria-hidden={!barGone}>
+        {barGone && (
+          <div className="fb-mini">
+            <span className="fb-mini-what"><Icon name="calendar" width={16} height={16} aria-hidden="true" /> <strong>{range}</strong>
+              <span> · {client === 'all' ? t('pdt.allClients') : clientName(client)}</span>
+              {status !== 'all' && <span> · {t(`fb.st.${status}`)}</span>}
+              {q.trim() && <span> · “{q.trim()}”</span>}</span>
+            <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => { barRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); barRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true }); }}>{t('fb.change')}</button>
+          </div>
+        )}
+      </div>
+      <section className="pdt-bar" ref={barRef} aria-label={t('pdt.filters')}>
         <div className="fb-group fb-period">
           <span className="fb-label" id="fb-period">{t('fb.period')}</span>
           <div className="fb-period-row">
@@ -99,6 +127,17 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
               <label key={o.code} className={client === o.code ? 'fb-seg-item on' : 'fb-seg-item'}>
                 <input type="radio" name="pdt-client" checked={client === o.code} onChange={() => go({ client: o.code === 'all' ? undefined : o.code })} />
                 <span>{o.code === 'all' ? o.name : clientName(o.code)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="fb-group fb-status">
+          <legend className="fb-label">{t('fb.status')}</legend>
+          <div className="fb-seg">
+            {STATUSES.map((k) => (
+              <label key={k} className={status === k ? 'fb-seg-item on' : 'fb-seg-item'}>
+                <input type="radio" name="pdt-status" checked={status === k} onChange={() => setStatus(k)} />
+                <span>{t(`fb.st.${k}`)}</span>
               </label>
             ))}
           </div>
@@ -199,7 +238,8 @@ function UnpaidNotice({ data }: { data: Detail }) {
   const t = useT();
   const f = useFormat();
   const clientName = useClientName();
-  const open = data.payments.flatMap((p) => p.done.filter((d) => d.status === 'approved').map((d) => ({ ...d, operation: p.operation })));
+  // Only payments outside these dates: the ones inside are listed in "Payments of these dates" (Dec 16 2026).
+  const open = data.unpaidElsewhere;
   if (!open.length) return null;
   const short = (d: string) => f.date(d, { day: 'numeric', month: 'short' });
   return (
@@ -209,7 +249,7 @@ function UnpaidNotice({ data }: { data: Detail }) {
         {open.map((d) => (
           <span key={d.runId} className="unpaid-line">
             <span>{clientName(d.operation)} · {short(d.start)} – {short(d.end)} · <span className="num">{f.money(d.payCents)}</span>
-              {d.lines > 0 && <span className="muted"> · {t('up.progress', { paid: f.number(d.paidLines), total: f.number(d.lines) })}</span>}</span>
+</span>
             <Link className={buttonClass('secondary', 'sm')} to="/payroll/$runId" params={{ runId: d.runId }}>{t('up.go')}</Link>
           </span>
         ))}

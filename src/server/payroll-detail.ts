@@ -1,6 +1,6 @@
-import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Tx } from '~/db/client';
-import { approvedDays, extraJobView, payPeriods, payrollLines, payrollRuns, routes, serviceTiers, serviceTypes, users } from '~/db/schema';
+import { approvedDays, extraJobView, operations, payPeriods, payrollLines, payrollRuns, routes, serviceTiers, serviceTypes, users } from '~/db/schema';
 import { can } from '~/domain/permissions';
 import { approvalLookup, dayApprovalState } from './approvals';
 import { payeeIdsByKey } from './executions';
@@ -205,9 +205,19 @@ export async function loadPayrollDetail(tx: Tx, actor: Actor, input: { from: str
   const openPeriods = new Set(payments.map((x) => x.open?.runId.split('-x')[1]).filter(Boolean));
   const onOpen = new Map(loans.map((l) => [l.id, l.repayments.filter((r) => r.periodId && openPeriods.has(r.periodId)).reduce((s, r) => s + r.amountCents, 0)]));
 
+  // Approved payments not marked paid that fall outside these dates (Dec 16 2026): a reminder on top, so none is
+  // forgotten; the ones inside these dates are already in "Payments of these dates".
+  const unpaidElsewhere = (await tx.select({ op: operations.code, period: payPeriods, run: payrollRuns }).from(payPeriods)
+    .innerJoin(payrollRuns, eq(payrollRuns.payPeriodId, payPeriods.id)).innerJoin(operations, eq(operations.id, payPeriods.operationId))
+    .where(and(inArray(payPeriods.operationId, ops.map((o) => o.id)), eq(payPeriods.kind, 'payment'), eq(payrollRuns.status, 'approved'),
+      or(lt(payPeriods.endDate, input.from), gt(payPeriods.startDate, input.to)))))
+    .map((r) => ({ runId: `${r.op}-x${r.period.id}`, operation: r.op, start: r.period.startDate, end: r.period.endDate,
+      payCents: Number((r.run.totals as { payCents?: number } | null)?.payCents ?? 0) }))
+    .sort((a, b) => a.start.localeCompare(b.start));
+
   return {
     from: input.from, to: input.to, operation: input.operation ?? null,
-    payments, owner, canExport, missingRates,
+    payments, owner, canExport, missingRates, unpaidElsewhere,
     clientNames: Object.fromEntries(ops.map((o) => [o.code, o.name])) as Record<string, string>,
     deductedOnOpen: Object.fromEntries([...onOpen].filter(([, v]) => v > 0)),
     clients: ops.map((o) => o.code),

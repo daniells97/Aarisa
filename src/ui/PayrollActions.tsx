@@ -127,7 +127,7 @@ export function PaymentsPanel({ data }: { data: Detail }) {
   const t = useT();
   const f = useFormat();
   const clientName = useClientName();
-  const [approving, setApproving] = useState<Payment | null>(null);
+  const [approving, setApproving] = useState<{ payment: Payment; picked?: Picked } | null>(null);
   const [editing, setEditing] = useState<Payment['done'][number] | null>(null);
   const [paying, setPaying] = useState<Payment['done'][number] | null>(null);
   const pick = usePick();
@@ -149,39 +149,53 @@ export function PaymentsPanel({ data }: { data: Detail }) {
               : p.missingRate
                 ? { text: t(p.missingRate === 1 ? 'pa.blockRateOne' : 'pa.blockRate', { count: p.missingRate }), link: null, rates: true }
                 : null;
+          // Days without the client's report (or with open differences) don't hold back the rest (Dec 16 2026):
+          // the button approves the days that are ready and says which ones stay out.
+          const mine = data.people.flatMap(unitsOf).filter((u) => u.client === p.operation && (u.state === 'not_approved' || u.state === 'approved'));
+          const perDay = !otherOpen && !p.missingRate && (p.blockers.missingReport.length > 0 || p.blockers.openDates.length > 0)
+            && (!p.blockers.openExceptions || p.blockers.openDates.length > 0);
+          const ready = perDay ? mine.filter((u) => !pickBlock(data, u)) : [];
+          const skipped = perDay ? [...new Set([...p.blockers.missingReport, ...p.blockers.openDates, ...mine.filter((u) => pickBlock(data, u)).map((u) => u.date)])].sort() : [];
+          const partial: Picked | null = ready.length ? {
+            items: ready.map((u) => ({ date: u.date, payeeId: u.payeeId })), cents: ready.reduce((s, u) => s + u.cents, 0),
+            days: new Set(ready.map((u) => u.date)).size, people: new Set(ready.map((u) => u.payeeId)).size, skipped,
+          } : null;
+          const why2 = partial ? null : why;
           return (
             <li key={p.operation} className="pa-client">
-              <div className="pa-row">
-                <div className="pa-what">
-                  <strong>{clientName(p.operation)}</strong>
-                  <span className="sub">{p.unpaidDays
-                    ? t('pa.toPayLine', { days: f.number(p.unpaidDays), people: f.number(p.people), range: range(data.from, data.to) })
-                    : t('pa.allPaid', { range: range(data.from, data.to) })}</span>
-                  {p.open?.reopened && p.open.start === data.from && p.open.end === data.to && <span className="sub">{t('pa.reopenedNote', { range: range(p.open.start, p.open.end) })}</span>}
-                </div>
-                {p.unpaidDays > 0 && !pick.on && <span className="pa-amount num">{f.money(p.unpaidCents)}</span>}
-                {p.unpaidDays > 0 && data.owner && !why && !pick.on && <Button variant="primary" onClick={() => setApproving(p)}>{t('pa.approve')}</Button>}
-              </div>
-              {p.unpaidDays > 0 && why && (
-                <div className="pa-why"><WarningDiamond size={16} /><span>{why.text}</span>{why.link}
-                  {'rates' in why && <MissingRates data={data} operation={p.operation} />}
-                  {data.owner && !otherOpen && !pick.on && <span className="pa-why-pick">{t('pick.blockedHint')}</span>}</div>
-              )}
-              {p.done.map((d) => (
-                <div key={d.runId} className="pa-done">
-                  <Pill tone={d.status === 'paid' ? 'ok' : 'warn'}>{t(d.status === 'paid' ? 'pa.paid' : 'pa.approved')}</Pill>
-                  <span className="pa-done-text">
-                    {range(d.start, d.end)} · <strong className="num">{f.money(d.payCents)}</strong>
-                    <span className="sub">{d.status === 'paid' && d.paidAt
-                      ? t('pa.paidOn', { when: f.dateTime(d.paidAt) })
-                      : d.at ? t('pa.approvedBy', { who: d.by ?? '', when: f.dateTime(d.at) }) : ''}
-                      {d.status === 'approved' && d.lines > 0 && ` · ${t('up.progress', { paid: f.number(d.paidLines), total: f.number(d.lines) })}`}</span>
+              {/* One line per client (Dec 16 2026): what's left, a short warning, the amount and the button. */}
+              {(p.unpaidDays > 0 || !p.done.length) && (
+                <div className="pa-row">
+                  <strong className="pa-name">{clientName(p.operation)}</strong>
+                  <span className="pa-what">{p.unpaidDays
+                    ? t('pa.toPayShort', { days: f.number(partial ? partial.days : p.unpaidDays), people: f.number(partial ? partial.people : p.people) })
+                    : t('pa.allPaidShort')}
+                    {p.open?.reopened && p.open.start === data.from && p.open.end === data.to && <span className="muted"> · {t('pa.reopenedShort')}</span>}
                   </span>
-                  <span className="pa-done-do">
+                  {partial && <span className="pa-warn"><WarningDiamond size={14} />{t(p.blockers.missingReport.length ? 'pa.leftOutReportShort' : 'pa.leftOutOpenShort', { days: skipped.map(short).join(', ') })}</span>}
+                  {p.unpaidDays > 0 && why2 && <span className="pa-warn strong"><WarningDiamond size={14} />{why2.text}</span>}
+                  <span className="pa-end">
+                    {p.unpaidDays > 0 && why2?.link}
+                    {p.unpaidDays > 0 && !pick.on && <span className="pa-amount num">{f.money(partial ? partial.cents : p.unpaidCents)}</span>}
+                    {p.unpaidDays > 0 && data.owner && !why && !pick.on && <Button size="sm" variant="primary" onClick={() => setApproving({ payment: p })}>{t('pa.approve')}</Button>}
+                    {partial && data.owner && !pick.on && <Button size="sm" variant="primary" onClick={() => setApproving({ payment: p, picked: partial })}>{t('pa.approveReady')}</Button>}
+                  </span>
+                </div>
+              )}
+              {p.unpaidDays > 0 && why2 && 'rates' in why2 && <MissingRates data={data} operation={p.operation} />}
+              {p.done.map((d) => (
+                <div key={d.runId} className="pa-row pa-done-row"
+                  title={d.status === 'paid' && d.paidAt ? t('pa.paidOn', { when: f.dateTime(d.paidAt) }) : d.at ? t('pa.approvedBy', { who: d.by ?? '', when: f.dateTime(d.at) }) : undefined}>
+                  <strong className="pa-name">{clientName(p.operation)}</strong>
+                  <span className="pa-what">{range(d.start, d.end)}
+                    {d.status === 'approved' && d.lines > 0 && <span className="muted"> · {t('up.progress', { paid: f.number(d.paidLines), total: f.number(d.lines) })}</span>}</span>
+                  <Pill tone={d.status === 'paid' ? 'ok' : 'warn'}>{t(d.status === 'paid' ? 'pa.paid' : 'pdt.st.in_payment')}</Pill>
+                  <span className="pa-end">
+                    <span className="pa-amount num">{f.money(d.payCents)}</span>
                     {data.owner && d.status === 'approved' && d.paidLines === 0 && <Button size="sm" onClick={() => setEditing(d)}>{t('pa.edit')}</Button>}
                     {d.status === 'approved'
                       ? <Link className={buttonClass('primary', 'sm')} to="/payroll/$runId" params={{ runId: d.runId }}>{t('up.go')}</Link>
-                      : <Link className="pa-see" to="/payroll/$runId" params={{ runId: d.runId }}>{t('pa.see')}</Link>}
+                      : <Link className={buttonClass('secondary', 'sm')} to="/payroll/$runId" params={{ runId: d.runId }}>{t('pa.see')}</Link>}
                   </span>
                 </div>
               ))}
@@ -189,7 +203,7 @@ export function PaymentsPanel({ data }: { data: Detail }) {
           );
         })}
       </ul>
-      {approving && <ApproveDialog data={data} payment={approving} onClose={() => setApproving(null)} />}
+      {approving && <ApproveDialog data={data} payment={approving.payment} picked={approving.picked} onClose={() => setApproving(null)} />}
       {editing && <EditDialog run={editing} onClose={() => setEditing(null)} />}
       {paying && <PaidDialog run={paying} onClose={() => setPaying(null)} />}
     </Panel>
@@ -246,7 +260,7 @@ export function PickBar({ data }: { data: Detail }) {
   );
 }
 
-type Picked = { items: { date: string; payeeId: string }[]; cents: number; days: number; people: number };
+type Picked = { items: { date: string; payeeId: string }[]; cents: number; days: number; people: number; skipped?: string[] };
 
 function ApproveDialog({ data, payment, picked, onClose }: { data: Detail; payment: Payment; picked?: Picked; onClose: () => void }) {
   const t = useT();
@@ -290,7 +304,7 @@ function ApproveDialog({ data, payment, picked, onClose }: { data: Detail; payme
       deductions: parsed.filter((x) => (x.cents ?? 0) > 0).map((x) => ({ loanId: x.loanId, amountCents: x.cents! })),
       ...(picked ? { items: picked.items } : {}),
     } }), t('pa.approvedToast', { client: clientName(payment.operation) }));
-    if (ok) { if (picked) pick.stop(); onClose(); }
+    if (ok) { if (picked && !picked.skipped) pick.stop(); onClose(); }
   };
   return (
     <Dialog open onClose={onClose} title={t('pa.approveTitle', { client: clientName(payment.operation) })}
@@ -299,7 +313,9 @@ function ApproveDialog({ data, payment, picked, onClose }: { data: Detail; payme
         <Button variant="primary" disabled={busy || bad} onClick={() => void approve()}>{t('pa.approveDo', { amount: f.money(earned - deducted) })}</Button>
       </>}>
       <div className="stack" style={{ gap: 14 }}>
-        <p style={{ margin: 0 }}>{picked
+        <p style={{ margin: 0 }}>{picked?.skipped
+          ? t('pa.readyBody', { days: f.number(picked.days), people: f.number(picked.people), left: picked.skipped.map(short).join(', ') })
+          : picked
           ? t('pick.body', { days: f.number(picked.items.length), people: f.number(picked.people) })
           : t('pa.approveBody', { start: short(data.from), end: short(data.to), days: f.number(payment.unpaidDays), people: f.number(payment.people) })}</p>
         <dl className="pa-sum">

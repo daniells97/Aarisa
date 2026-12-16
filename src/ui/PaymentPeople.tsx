@@ -19,6 +19,8 @@ type Person = Statement['people'][number];
 const METHODS = ['zelle', 'transfer', 'cash', 'check', 'other'] as const;
 type Method = (typeof METHODS)[number];
 type Show = 'all' | 'unpaid' | 'paid';
+/** Receipts per driver are hidden for now (client request, Dec 16 2026); the page stays at /receipt/<runId>. */
+const SHOW_RECEIPTS = false;
 
 /**
  * An approved payment, person by person (client request, Dec 16 2026): what each one earned, what was taken back
@@ -72,7 +74,7 @@ export function PaymentPeople({ run, statement }: { run: Run; statement: Stateme
                 <p className="pp-card-money">{t('kpi.earned')} <span className="num">{f.money(p.earnedCents)}</span>{p.loansCents ? <> · {t('kpi.loans')} <span className="num">{f.money(-p.loansCents)}</span></> : null}</p>
                 <div className="pp-card-do">
                   <PaidCell run={run} p={p} canPay={canPay} onPay={() => setPaying(p)} />
-                  <a className="linklike" href={`/receipt/${run.runId}?person=${encodeURIComponent(p.key)}`} target="_blank" rel="noreferrer">{t('pp.receipt')}</a>
+                  {SHOW_RECEIPTS && <a className="linklike" href={`/receipt/${run.runId}?person=${encodeURIComponent(p.key)}`} target="_blank" rel="noreferrer">{t('pp.receipt')}</a>}
                 </div>
                 {isOpen && <Statement p={p} />}
               </li>
@@ -85,7 +87,7 @@ export function PaymentPeople({ run, statement }: { run: Run; statement: Stateme
             <thead><tr>
               <th scope="col">{t('pt.driver')}</th><th scope="col" className="r">{t('pdt.c.days')}</th><th scope="col" className="r">{t('pdt.c.units')}</th>
               <th scope="col" className="r">{t('kpi.earned')}</th><th scope="col" className="r">{t('kpi.loans')}</th><th scope="col" className="r">{t('kpi.net')}</th>
-              <th scope="col">{t('pp.payment')}</th><th scope="col"><span className="visually-hidden">{t('pp.receipt')}</span></th>
+              <th scope="col">{t('pp.payment')}</th>{SHOW_RECEIPTS && <th scope="col"><span className="visually-hidden">{t('pp.receipt')}</span></th>}
             </tr></thead>
             <tbody>
               {shown.map((p) => {
@@ -105,9 +107,9 @@ export function PaymentPeople({ run, statement }: { run: Run; statement: Stateme
                       <td className="r num">{p.loansCents ? f.money(-p.loansCents) : '–'}</td>
                       <td className={p.netCents < 0 ? 'r num strong neg' : 'r num strong'}>{f.money(p.netCents)}</td>
                       <td><PaidCell run={run} p={p} canPay={canPay} onPay={() => setPaying(p)} /></td>
-                      <td><a className="linklike" href={`/receipt/${run.runId}?person=${encodeURIComponent(p.key)}`} target="_blank" rel="noreferrer">{t('pp.receipt')}</a></td>
+                      {SHOW_RECEIPTS && <td><a className="linklike" href={`/receipt/${run.runId}?person=${encodeURIComponent(p.key)}`} target="_blank" rel="noreferrer">{t('pp.receipt')}</a></td>}
                     </tr>
-                    {isOpen && <tr className="pt-detail-row"><td colSpan={8}><Statement p={p} /></td></tr>}
+                    {isOpen && <tr className="pt-detail-row"><td colSpan={SHOW_RECEIPTS ? 8 : 7}><Statement p={p} /></td></tr>}
                   </Fragment>
                 );
               })}
@@ -119,7 +121,7 @@ export function PaymentPeople({ run, statement }: { run: Run; statement: Stateme
               <td className="r num">{f.money(sum(shown, (p) => p.earnedCents))}</td>
               <td className="r num">{f.money(-sum(shown, (p) => p.loansCents))}</td>
               <td className="r num strong">{f.money(sum(shown, (p) => p.netCents))}</td>
-              <td colSpan={2} />
+              <td colSpan={SHOW_RECEIPTS ? 2 : 1} />
             </tr></tfoot>
           </table>
         </div>
