@@ -58,7 +58,29 @@ export function PaymentPeople({ run, statement }: { run: Run; statement: Stateme
             <button key={k} type="button" aria-pressed={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{t(`pp.show.${k}`)}</button>
           ))}
         </span>}>
-        <div className="table-wrap pt-wrap">
+        <ul className="pp-cards phone-only">
+          {shown.map((p) => {
+            const isOpen = open.has(p.key);
+            return (
+              <li key={p.key} className={isOpen ? 'pp-card open' : 'pp-card'}>
+                <button type="button" className="pp-card-head" aria-expanded={isOpen} onClick={() => toggle(p.key)}>
+                  <span className="pp-card-name"><strong>{p.name}</strong>
+                    <span className="sub">{[p.contractor ? t('pdt.contractor') : p.code, t('pdt.line', { days: f.number(p.days), units: f.number(p.pieces) })].filter(Boolean).join(' · ')}</span></span>
+                  <span className="pp-card-net num">{f.money(p.netCents)}</span>
+                  <span aria-hidden="true" className="pt-chev">{isOpen ? '▴' : '▾'}</span>
+                </button>
+                <p className="pp-card-money">{t('kpi.earned')} <span className="num">{f.money(p.earnedCents)}</span>{p.loansCents ? <> · {t('kpi.loans')} <span className="num">{f.money(-p.loansCents)}</span></> : null}</p>
+                <div className="pp-card-do">
+                  <PaidCell run={run} p={p} canPay={canPay} onPay={() => setPaying(p)} />
+                  <a className="linklike" href={`/receipt/${run.runId}?person=${encodeURIComponent(p.key)}`} target="_blank" rel="noreferrer">{t('pp.receipt')}</a>
+                </div>
+                {isOpen && <Statement p={p} />}
+              </li>
+            );
+          })}
+          <li className="pp-card-total"><span>{t('pt.total', { count: f.number(shown.length) })}</span><strong className="num">{f.money(sum(shown, (p) => p.netCents))}</strong></li>
+        </ul>
+        <div className="table-wrap pt-wrap desktop-only">
           <table className="pt-table">
             <thead><tr>
               <th scope="col">{t('pt.driver')}</th><th scope="col" className="r">{t('pdt.c.days')}</th><th scope="col" className="r">{t('pdt.c.units')}</th>
@@ -139,7 +161,13 @@ function Statement({ p }: { p: Person }) {
   return (
     <div className="pt-detail">
       {p.lines.length > 0 && (
-        <table className="pt-days">
+        <ul className="pp-lines phone-only">{p.lines.map((l, i) => (
+          <li key={i}><span><strong>{day(l.date)}</strong>{l.route && ` · ${l.route}`}<span className="sub">{svc(l)}{l.ownRate ? ` · ${t('ps.ownRate')}` : ''}</span></span>
+            <span className="num">{f.number(l.pieces)} × {f.money(l.rateCents)}<strong>{f.money(l.payCents)}</strong></span></li>
+        ))}</ul>
+      )}
+      {p.lines.length > 0 && (
+        <table className="pt-days desktop-only">
           <thead><tr><th scope="col">{t('pdt.c.date')}</th><th scope="col">{t('pdt.c.route')}</th><th scope="col">{t('ps.service')}</th>
             <th scope="col" className="r">{t('pdt.c.units')}</th><th scope="col" className="r">{t('ps.rate')}</th><th scope="col" className="r">{t('pdt.c.amount')}</th></tr></thead>
           <tbody>{p.lines.map((l, i) => (

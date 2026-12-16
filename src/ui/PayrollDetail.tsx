@@ -124,7 +124,7 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
         <Panel id="pdt-people" title={t('pdt.people', { count: shown.length })}
           aside={<span className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             {only && <button type="button" className="chip on" onClick={() => setOnly(null)} aria-label={t('pdt.showAll')}>{t(`pdt.only.${only}`)} ✕</button>}
-            <span className="seg" role="group" aria-label={t('view.label')}>
+            <span className="seg desktop-only-inline" role="group" aria-label={t('view.label')}>
               <button type="button" aria-pressed={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>{t('view.list')}</button>
               <button type="button" aria-pressed={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>{t('view.table')}</button>
             </span>
@@ -133,10 +133,13 @@ export function PayrollDetail({ data, operations, client }: { data: Detail; oper
           {shown.length === 0
             ? <p className="panel-body muted" style={{ margin: 0 }}>{t(q || only ? 'pdt.noMatch' : 'pdt.none')}</p>
             : view === 'table'
-              ? <PayrollTable people={shown} data={data} many={data.clients.length > 1} />
+              ? <>
+                <div className="desktop-only"><PayrollTable people={shown} data={data} many={data.clients.length > 1} /></div>
+                <ul className="pdt-list phone-only">{shown.map((p) => <PersonRow key={p.key} p={p} data={data} many={data.clients.length > 1} />)}</ul>
+              </>
               : <ul className="pdt-list">{shown.map((p) => <PersonRow key={p.key} p={p} data={data} many={data.clients.length > 1} />)}</ul>}
-          {shown.length > 0 && view === 'list' && (
-            <div className="pdt-total">
+          {shown.length > 0 && (
+            <div className={view === 'list' ? 'pdt-total' : 'pdt-total phone-only-flex'}>
               <span>{t('pdt.totalOf', { count: shown.length })}</span>
               <strong className="num">{f.money(shown.reduce((s, p) => s + p.netCents, 0))}</strong>
             </div>
