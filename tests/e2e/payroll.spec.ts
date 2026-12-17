@@ -32,7 +32,7 @@ test.describe('payroll', () => {
     await dialog.getByRole('button', { name: 'Approve payment of $13,389.00' }).click();
     await expect(page.getByRole('status')).toContainText('Hovership payment approved.');
     await expect(payments.getByRole('button', { name: 'Edit' })).toBeVisible();
-    await expect(payments.getByRole('button', { name: 'Mark as paid' })).toBeVisible();
+    await expect(payments.getByRole('link', { name: 'Go pay' })).toBeVisible();
     // Approved days are locked on the review screen.
     await page.goto('/hovership/week/2026-06-15');
     await expect(page.getByText(/approved/i).first()).toBeVisible();

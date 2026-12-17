@@ -53,7 +53,7 @@ test.describe('Hovership weekly report', () => {
   test('a week without a report shows the waiting state', async ({ page }) => {
     await signInAs(page, 'owner', '/hovership/week/2026-09-28');
     await expect(page.getByRole('heading', { name: /hasn't arrived/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Upload it yourself' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Upload the report' })).toBeVisible();
   });
 
   test('a renamed column stops the import and nothing is saved', async ({ page }) => {

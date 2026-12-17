@@ -1377,3 +1377,8 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .fx-field { flex: 1 1 0; min-width: 120px; max-width: 220px; }
 @media (max-width: 899px) { .fx-field { min-width: 0; max-width: none; } }
 .fx-field { max-width: none; }
+
+/* A payment line never pushes the page sideways: its grid cell may shrink and the long notes cut with "…". */
+.pa-client { grid-template-columns: minmax(0, 1fr); }
+.pa-client > * { min-width: 0; }
+.pa-warn { white-space: normal; flex: 1 1 180px; }
