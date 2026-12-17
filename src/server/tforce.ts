@@ -133,7 +133,8 @@ export type Resolution =
   | { action: 'ask_client'; claimQuantity: number; claimCents?: number | null; payQuantity: number; note?: string | null };
 
 const ALLOWED: Record<string, Resolution['action'][]> = {
-  no_driver: ['assign', 'not_ours'],
+  // A 9000 code is always Aarisa's (Aaron, Dec 17 2026): a code with no driver gets one assigned, never "not ours".
+  no_driver: ['assign'],
   unknown_name: ['assign', 'not_ours', 'new_driver'],
   low_pieces: ['pay_as_reported', 'pay_other', 'ask_client'],
   no_pieces: ['pay_other', 'ask_client', 'not_ours', 'move', 'didnt_run'],

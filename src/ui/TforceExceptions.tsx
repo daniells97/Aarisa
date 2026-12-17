@@ -147,7 +147,7 @@ export function ExceptionCard({ ex, week, split = false, onSplit }: { ex: Ex; we
           {(ex.type === 'unknown_name' || ex.type === 'no_driver') && <>
             <Button variant="primary" onClick={() => setAssigning(true)}>{t('wk.assign')}</Button>
             {ex.type === 'unknown_name' && ex.rawName && <Button disabled={busy} onClick={openNewDriver}>{t('wk.newDriver', { name: ex.rawName })}</Button>}
-            <Button disabled={busy} onClick={() => setNotOursForm(true)}>{t('wk.notOurs')}</Button>
+            {ex.type === 'unknown_name' && <Button disabled={busy} onClick={() => setNotOursForm(true)}>{t('wk.notOurs')}</Button>}
           </>}
           {ex.type === 'low_pieces' && <Button disabled={busy} onClick={() => resolve({ action: 'pay_as_reported' }, 'wk.resolved.pay_as_reported')}>{t('wk.payAsReported')}</Button>}
           {(ex.type === 'low_pieces' || ex.type === 'no_pieces') && <>

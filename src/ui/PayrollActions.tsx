@@ -491,27 +491,43 @@ function ExtraDialog({ p, data, onClose }: { p: Person; data: Detail; onClose: (
   const [op, setOp] = useState<string | null>(null);
   const [service, setService] = useState('');
   const [date, setDate] = useState(data.to < todayLA() ? data.to : todayLA() < data.from ? data.from : todayLA());
+  const [nearRouteId, setNearRoute] = useState('');
+  const [clientAmount, setClientAmount] = useState('');
   const [amount, setAmount] = useState('');
   const [order, setOrder] = useState('');
   const [note, setNote] = useState('');
   const load = async (code?: string) => {
     let o: Awaited<ReturnType<typeof getExtraJobOptions>>;
     try { o = await getExtraJobOptions({ data: { operation: code } }); } catch { return setError(t('error.generic')); }
-    setOpts(o); setOp(o.operation.code);
+    setOpts(o); setOp(o.operation.code); setNearRoute('');
     const first = o.services[0];
-    setService(first?.code ?? ''); setAmount(centsToInput(first?.defaultDriverCents));
+    setService(first?.code ?? ''); setAmount(centsToInput(first?.defaultDriverCents)); setClientAmount(centsToInput(first?.defaultClientCents));
   };
   // The first client this person works for that takes extra jobs; else the first one that does.
   useEffect(() => { void load(p.clients.find((c) => c !== 'hovership')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const svc = opts?.services.find((s) => s.code === service);
+  // Same as logging it from the daily operation (client request, Dec 17 2026): picking a service fills its default
+  // amounts, but never over an amount someone typed.
+  const pickService = (code: string) => {
+    const prev = opts?.services.find((s) => s.code === service);
+    const next = opts?.services.find((s) => s.code === code);
+    setService(code);
+    if (amount === '' || amount === centsToInput(prev?.defaultDriverCents)) setAmount(centsToInput(next?.defaultDriverCents));
+    if (clientAmount === '' || clientAmount === centsToInput(prev?.defaultClientCents)) setClientAmount(centsToInput(next?.defaultClientCents));
+  };
   const cents = parseAmount(amount);
+  const clientCents = parseAmount(clientAmount);
   const save = async () => {
     if (!opts || !op || !svc) return;
+    if (!date) return setError(t('error.invalid_date'));
     if (cents == null) return setError(t(cents === undefined ? 'error.invalid_amount' : 'error.driver_amount_required'));
+    if (clientCents === undefined) return setError(t('error.invalid_amount'));
+    if (svc.requiresOrderNumber && !order.trim()) return setError(t('error.order_number_required'));
+    if (svc.requiresNote && !note.trim()) return setError(t('error.note_required'));
     const ok = await act(() => saveExtraJob({ data: {
-      clientUuid, service, date, nearRouteId: null,
+      clientUuid, service, date, nearRouteId: nearRouteId || null,
       payee: p.driverId ? { driverId: p.driverId } : { contractorId: p.contractorId! },
-      clientAmountCents: opts.showMoney ? svc.defaultClientCents ?? null : null, driverAmountCents: cents,
+      clientAmountCents: opts.showMoney ? clientCents ?? null : null, driverAmountCents: cents,
       orderNumber: order.trim() || null, note: note.trim() || null, operation: op,
     } }) as Promise<Res>, t('pa.extraSaved', { name: p.name }));
     if (ok) onClose();
@@ -520,24 +536,38 @@ function ExtraDialog({ p, data, onClose }: { p: Person; data: Detail; onClose: (
     <Dialog open onClose={onClose} title={t('pa.extraTitle', { name: p.name })}
       footer={<>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={busy || !svc} onClick={() => void save()}>{t('pa.save')}</Button>
+        <Button variant="primary" disabled={busy || !svc} onClick={() => void save()}>{t('xj.save')}</Button>
       </>}>
       {!opts ? <p className="muted" style={{ marginTop: 0 }}>{t('pa.loading')}</p> : (
-        <div className="stack" style={{ gap: 12 }}>
+        <div className="stack xj-form" style={{ gap: 14 }}>
           {opts.contracts.length > 1 && (
-            <SelectField label={t('pdt.client')} value={op ?? ''} onChange={(e) => void load(e.target.value)}>
-              {opts.contracts.map((c) => <option key={c.code} value={c.code}>{clientName(c.code)}</option>)}
-            </SelectField>
+            <nav className="seg" style={{ alignSelf: 'flex-start' }} aria-label={t('pdt.client')}>
+              {opts.contracts.map((c) => <button key={c.code} type="button" aria-pressed={op === c.code} onClick={() => op !== c.code && void load(c.code)}>{clientName(c.code)}</button>)}
+            </nav>
           )}
           {opts.services.length === 0 ? <p className="notice notice-info" style={{ margin: 0 }}>{t('xj.noServices', { client: opts.operation.name })}</p> : (
-            <SelectField label={t('xj.service')} value={service} onChange={(e) => { setService(e.target.value); setAmount(centsToInput(opts.services.find((s) => s.code === e.target.value)?.defaultDriverCents)); }}>
-              {opts.services.map((s) => <option key={s.code} value={s.code}>{serviceLabel(s, locale)}</option>)}
-            </SelectField>
+            <fieldset className="svc-toggles">
+              <legend>{t('xj.service')}</legend>
+              {opts.services.map((s) => <button key={s.code} type="button" aria-pressed={service === s.code} onClick={() => pickService(s.code)}>{serviceLabel(s, locale)}</button>)}
+            </fieldset>
           )}
-          <TextField label={t('xj.date')} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <TextField label={t('xj.payeeGets', { who: p.name })} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={cents === undefined ? t('error.invalid_amount') : undefined} />
-          <TextField label={t('xj.orderNumber', { client: opts.operation.name })} required={svc?.requiresOrderNumber} value={order} onChange={(e) => setOrder(e.target.value)} autoComplete="off" />
-          <TextField label={t('xj.note')} required={svc?.requiresNote} value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className={opts.routes.length ? 'grid-2' : undefined}>
+            <TextField label={t('xj.date')} type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+            {opts.routes.length > 0 && <SelectField label={t('xj.nearRoute')} value={nearRouteId} onChange={(e) => setNearRoute(e.target.value)}>
+              <option value="">{t('xj.noRoute')}</option>
+              {opts.routes.map((r) => <option key={r.id} value={r.id}>{r.code}</option>)}
+            </SelectField>}
+          </div>
+          <div className="grid-2">
+            {opts.showMoney && (
+              <TextField label={t('xj.clientPays', { client: opts.operation.name })} inputMode="decimal" value={clientAmount} onChange={(e) => setClientAmount(e.target.value)}
+                hint={t('rates.leaveBlank')} error={clientCents === undefined ? t('error.invalid_amount') : undefined} />
+            )}
+            <TextField label={t('xj.payeeGets', { who: p.name })} inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} error={cents === undefined ? t('error.invalid_amount') : undefined} />
+          </div>
+          <TextField label={t('xj.orderNumber', { client: opts.operation.name })} required={svc?.requiresOrderNumber} value={order} onChange={(e) => setOrder(e.target.value)} autoComplete="off"
+            hint={svc?.requiresOrderNumber ? `${t('xj.orderRequired')} ${t('xj.orderHint', { client: opts.operation.name })}` : t('xj.orderHint', { client: opts.operation.name })} />
+          <TextField label={t('xj.note')} required={svc?.requiresNote} value={note} onChange={(e) => setNote(e.target.value)} hint={t('xj.noteHint')} />
         </div>
       )}
       <FormError>{error}</FormError>
