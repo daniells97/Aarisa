@@ -2,7 +2,7 @@ import { driverInput } from './driver-input';
 import { fromExcel } from './excel-upload';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-import { todayLA } from '~/domain/dates';
+import { todayLA, weekStart } from '~/domain/dates';
 import { db } from '~/db/client';
 import { requireSignedIn } from './auth';
 import { read, run } from './fn';
@@ -10,7 +10,6 @@ import { loadPending, loadReviewSummary } from './reviews';
 import { approveDays, dayApprovalState, unapproveDays } from './approvals';
 import { overviewOrder } from './overview';
 import { listOperations } from './ops';
-import { latestHovershipWeek } from './hovership';
 import { markNotWrongCode, importTforce, latestTforceWeek, loadTforceWeek, resolveNoPiecesWeek, resolveTforceException } from './tforce';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -42,14 +41,14 @@ export const getPending = createServerFn({ method: 'GET' })
   .validator(z.object({ from: isoDate.optional(), to: isoDate.optional(), operation }))
   .handler(({ data }) => read('payroll.view', (tx, actor) => loadPending(tx, actor, data)));
 
-/** Where Reports and weekly check opens: the first client's latest week with data. */
+/** Where Reports and weekly check opens: the first client's current week (client request, Dec 17 2026). */
 export const getDefaultReview = createServerFn({ method: 'GET' })
   .handler(async () => {
     await requireSignedIn();
     return db().transaction(async (tx) => {
       const [first] = overviewOrder(await listOperations(tx));
       if (!first) return null;
-      const weekId = first.driverSource === 'daily_list' ? await latestTforceWeek(tx, todayLA(), first.code) : await latestHovershipWeek(tx, todayLA(), first.code);
+      const weekId = weekStart(todayLA());
       return { kind: first.driverSource, weekId, op: first.op };
     });
   });

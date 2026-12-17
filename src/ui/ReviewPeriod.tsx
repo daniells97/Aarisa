@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useRouteContext } from '@tanstack/react-router';
 import { useT } from '~/i18n';
-import { addDays, weekStart } from '~/domain/dates';
+import { addDays, todayLA, weekStart } from '~/domain/dates';
+import { presets } from './presets';
 import { Button } from './Button';
 import { Icon } from './icons';
 import { useFormat } from './format';
@@ -42,7 +43,20 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
     </button>
   );
 
+  // Quick dates (client request, Dec 17 2026): back to this week in one tap; weeks open the weekly check, the rest
+  // open the review by dates.
+  const chips = (
+    <div className="fx-chips rp-chips" role="group" aria-label={t('fb.period')}>
+      {presets(todayLA()).map((p) => {
+        const on = p.week ? mode === 'week' && from === p.from : mode === 'range' && from === p.from && to === p.to;
+        return <button key={p.key} type="button" className={on ? 'fx-chip on' : 'fx-chip'} aria-pressed={on}
+          onClick={() => void (p.week ? goWeek(p.from) : goDates(p.from, p.to))}>{t(p.key)}</button>;
+      })}
+    </div>
+  );
+
   return (
+    <div className="stack rp-wrap" style={{ gap: 8 }}>
     <div className="period-bar">
       <nav className="seg" aria-label={t('rp.label')}>
         <button type="button" aria-pressed={open === 'week'} onClick={() => (mode === 'week' ? setOpen('week') : void goWeek(from))}>{t('rp.week')}</button>
@@ -62,6 +76,8 @@ export function ReviewPeriod({ client, mode, from, to }: { client: string; mode:
           <Button type="submit" variant="primary">{t('pd.applyRange')}</Button>
         </form>
       )}
+    </div>
+    {chips}
     </div>
   );
 }

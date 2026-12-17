@@ -1382,3 +1382,8 @@ td.cell.edited:not(.flag) { background: var(--brand-tint); }
 .pa-client { grid-template-columns: minmax(0, 1fr); }
 .pa-client > * { min-width: 0; }
 .pa-warn { white-space: normal; flex: 1 1 180px; }
+
+/* Reviews: quick dates under the week / dates bar (Dec 17 2026). */
+.rp-chips { gap: 6px; }
+.rp-chips .fx-chip { height: 30px; padding: 0 10px; font-size: 13px; }
+@media (max-width: 899px) { .rp-chips .fx-chip { height: 36px; } }
