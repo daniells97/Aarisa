@@ -1,0 +1,1 @@
+ALTER TYPE "core"."exception_type" ADD VALUE 'unconfirmed';

@@ -65,8 +65,8 @@ src/
 1. **Money is integer cents** (`bigint`), never floats. Format only at the edge.
 2. **Rates have effective dates.** A payroll run always uses the rate valid on the work date.
    Never update a rate in place; insert a new one.
-3. **Approved payroll runs are locked.** Reopen is allowed for 24 hours by the owner only,
-   and is written to the audit log.
+3. **Approved payroll runs are locked.** The owner can reopen one to edit it while it isn't
+   marked paid (decided Dec 9, 2026; it was 24 hours); paid closes it. Written to the audit log.
 4. **Every write is audited**: table, record id, before, after, user, source
    (`portal`, `whatsapp`, `email-import`, `system`), timestamp.
 5. **AI never writes final data on its own.** AI output is stored as a *suggestion* with
